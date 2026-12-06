@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from datetime import date
 import math
@@ -705,6 +705,7 @@ def test_issuer_revenue_maximizing_price_optimization() -> None:
 
 
 def test_strict_unknown_api_fields_and_workstation_controls() -> None:
+    from pathlib import Path
     client = TestClient(app)
     bad = client.post("/api/v1/price", json={"coupen_rate": 0.08})
     assert bad.status_code == 422
@@ -712,4 +713,4 @@ def test_strict_unknown_api_fields_and_workstation_controls() -> None:
     html = (root / "index.html").read_text(encoding="utf-8")
     js = (root / "app.js").read_text(encoding="utf-8")
     assert "solveModePrice" in html and "shockTableBody" in html and "btnCopyJson" in html
-    assert "bindChartHover" in js and "renderShockLadder" in js
+    assert "curveHover" in js and "pyHover" in js and "renderShockLadder" in js

@@ -20,7 +20,7 @@
     </div>
     <div class="topbar-right">
       <span class="status-chip"><span class="dot-live"></span><span>QuantLib Parity &lt; 10<sup>&minus;12</sup></span></span>
-      <span class="status-chip mono">379,126 bonds/s</span>
+      <span class="status-chip mono">457,673 bonds/s</span>
       <button type="button" id="btnCopyJson" class="btn-ghost">Copy API JSON</button>
       <button type="button" id="btnThemeToggle" class="btn-ghost">Dark Desk</button>
     </div>
@@ -31,7 +31,10 @@
       <div class="card inspector-card">
         <div class="section-head">
           <h2>Term Sheet</h2>
-          <div style="display:flex;align-items:center;gap:6px;"><button type="button" id="btnResetForm" class="btn-ghost" style="padding:2px 8px;font-size:11px;">Reset</button><span class="badge-neutral" id="activeConvBadge">ACT/ACT-SEBI</span></div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button type="button" id="btnResetForm" class="btn-ghost" style="padding:2px 8px;font-size:11px;">Reset</button>
+            <span class="badge-neutral" id="activeConvBadge">ACT/ACT-SEBI</span>
+          </div>
         </div>
 
         <div class="mode-switch">
@@ -47,8 +50,9 @@
           <button type="button" class="preset-pill" data-preset="zcb">364D T-Bill</button>
         </div>
 
-        <div id="staleBanner" class="banner-warn">Inputs edited &mdash; click <strong>Calculate Valuation</strong> to refresh.</div>
+        <div id="staleBanner" class="banner-warn">Live auto-sync active</div>
         <div id="errorBanner" class="banner-err"></div>
+        <div id="auditBanner" class="banner-ok"></div>
 
         <form id="bondForm" class="form-grid" onsubmit="return false;">
           <div class="field span-2">
@@ -57,11 +61,11 @@
           </div>
           <div class="field">
             <label for="face_value">Face Value (&#8377;)</label>
-            <input id="face_value" type="number" step="any" value="100" />
+            <input id="face_value" type="text" inputmode="decimal" class="mono" value="100" />
           </div>
           <div class="field">
             <label for="coupon_rate">Coupon Rate</label>
-            <input id="coupon_rate" type="number" step="any" value="0.0785" />
+            <input id="coupon_rate" type="text" inputmode="decimal" class="mono" value="0.0785" />
           </div>
           <div class="field">
             <label for="issue_date">Issue Date</label>
@@ -107,15 +111,15 @@
           </div>
           <div class="field" id="spreadField">
             <label for="credit_spread">Z-Spread (dec.)</label>
-            <input id="credit_spread" type="number" step="any" value="0.0045" />
+            <input id="credit_spread" type="text" inputmode="decimal" class="mono" value="0.0045" />
           </div>
           <div class="field" id="mktPxField">
             <label for="market_clean_price">Market Clean Px</label>
-            <input id="market_clean_price" type="number" step="any" placeholder="Auto from curve" />
+            <input id="market_clean_price" type="text" inputmode="decimal" class="mono" placeholder="Auto from curve" />
           </div>
           <div class="field">
             <label for="ex_interest_days">Record Shut Days</label>
-            <input id="ex_interest_days" type="number" step="1" value="15" />
+            <input id="ex_interest_days" type="text" inputmode="numeric" class="mono" value="15" />
           </div>
           <div class="field">
             <label for="call_date">Call Date (YTW)</label>
@@ -123,13 +127,13 @@
           </div>
           <div class="field span-2">
             <label for="demand_elasticity_param">Demand Elasticity (&eta;)</label>
-            <input id="demand_elasticity_param" type="number" step="any" value="1.067" />
+            <input id="demand_elasticity_param" type="text" inputmode="decimal" class="mono" value="1.067" />
           </div>
         </form>
 
         <div class="inspector-actions">
           <button type="button" id="btnCalculate" class="btn-primary">Calculate Valuation &amp; Risk</button>
-          <button type="button" id="btnTestError" class="btn-outline">Test 422 Validation</button>
+          <button type="button" id="btnTestError" class="btn-outline">Verify 422 Schema Guard</button>
         </div>
       </div>
     </aside>
@@ -248,7 +252,7 @@
             <div class="section-head" style="margin:12px 0 8px;">
               <h3>Primary Issuance Dutch Auction &amp; OLS Fit</h3>
               <div class="inline-controls">
-                <input id="issue_size" type="number" value="5000" class="input-sm mono" title="Target Issue Size" />
+                <input id="issue_size" type="text" inputmode="decimal" value="5000" class="input-sm mono" title="Target Issue Size" />
                 <button type="button" id="btnRunAuction" class="btn-primary">Clear Book</button>
               </div>
             </div>

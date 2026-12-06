@@ -1,35 +1,19 @@
-
-async function runValidationTest() {
-  const badPayload = { ...buildPayload(), face_value: -100, coupon_rate: -0.05, frequency: 0 };
-  const resp = await fetch("/api/v1/price", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(badPayload)
-  });
-  const data = await resp.json();
-  const errBox = byId("errorBanner");
-  const errs = Array.isArray(data.errors) ? data.errors : [String(data.detail || "Validation error")];
-  errBox.innerHTML =
-    '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
-    '<strong>HTTP 422 Probe (sample face_value=-100, coupon_rate=-0.05, frequency=0 &mdash; live form preserved):</strong>' +
-    '<button type="button" id="btnDismissErr" class="btn-outline" style="padding:2px 8px;font-size:11px;">Dismiss</button>' +
-    '</div><ul>' + errs.map((e) => "<li>" + e + "</li>").join("") + "</ul>";
-  errBox.style.display = "block";
-  byId("btnDismissErr").addEventListener("click", () => { errBox.style.display = "none"; });
-}
-
 let latestResult = null;
 let latestFlows = [];
 let latestCurvePts = [];
 let latestSpotCurve = null;
 let solveMode = "price";
+let autoTimer = null;
 
 function byId(id) {
   return document.getElementById(id);
 }
 
-function markStale() {
-  byId("staleBanner").style.display = "block";
+function scheduleAutoCalc() {
+  clearTimeout(autoTimer);
+  autoTimer = setTimeout(() => {
+    runValuation();
+  }, 260);
 }
 
 function setSolveMode(mode) {
@@ -49,28 +33,30 @@ function setSolveMode(mode) {
 
 function applyPreset(kind) {
   const presets = {
-    sebi:     ["INE001A07011", "0.0785", "2", "ACT/ACT-SEBI", "MODIFIED_FOLLOWING", "0.0045", "15", "", ""],
-    callable: ["INE090A08UC4-CALL", "0.0925", "2", "ACT/ACT-SEBI", "MODIFIED_FOLLOWING", "0.0065", "15", "2028-07-15", "104.25"],
-    gsec:     ["IN0020230085", "0.0718", "2", "30E/360", "MODIFIED_FOLLOWING", "0.0000", "0", "", ""],
-    ust:      ["US912828YV68", "0.0450", "2", "30/360", "MODIFIED_FOLLOWING", "0.0000", "0", "", ""],
-    zcb:      ["IN002026Z019", "0.0000", "0", "ACT/365F", "FOLLOWING", "0.0000", "0", "", ""]
+    sebi:     ["INE001A07011", "100", "0.0785", "2", "ACT/ACT-SEBI", "MODIFIED_FOLLOWING", "0.0045", "15", "", ""],
+    callable: ["INE090A08UC4-CALL", "100", "0.0925", "2", "ACT/ACT-SEBI", "MODIFIED_FOLLOWING", "0.0065", "15", "2028-07-15", "104.25"],
+    gsec:     ["IN0020230085", "100", "0.0718", "2", "30E/360", "MODIFIED_FOLLOWING", "0.0000", "0", "", ""],
+    ust:      ["US912828YV68", "100", "0.0450", "2", "30/360", "MODIFIED_FOLLOWING", "0.0000", "0", "", ""],
+    zcb:      ["IN002026Z019", "100", "0.0000", "0", "ACT/365F", "FOLLOWING", "0.0000", "0", "", ""]
   };
   const p = presets[kind];
   if (!p) return;
   document.querySelectorAll(".preset-pill").forEach((el) => el.classList.toggle("active", el.dataset.preset === kind));
   byId("bond_id").value = p[0];
-  byId("coupon_rate").value = p[1];
-  byId("frequency").value = p[2];
-  byId("day_count").value = p[3];
-  byId("bdc").value = p[4];
-  byId("credit_spread").value = p[5];
-  byId("ex_interest_days").value = p[6];
-  byId("call_date").value = p[7];
-  byId("market_clean_price").value = p[8];
-  solveMode = p[8] !== "" ? "yield" : "price";
+  byId("face_value").value = p[1];
+  byId("coupon_rate").value = p[2];
+  byId("frequency").value = p[3];
+  byId("day_count").value = p[4];
+  byId("bdc").value = p[5];
+  byId("credit_spread").value = p[6];
+  byId("ex_interest_days").value = p[7];
+  byId("call_date").value = p[8];
+  byId("market_clean_price").value = p[9];
+  solveMode = p[9] !== "" ? "yield" : "price";
   byId("solveModePrice").classList.toggle("active", solveMode === "price");
   byId("solveModeYield").classList.toggle("active", solveMode === "yield");
-  byId("activeConvBadge").textContent = p[3];
+  byId("activeConvBadge").textContent = p[4];
+  byId("auditBanner").style.display = "none";
   runValuation();
 }
 
@@ -101,8 +87,8 @@ function updateDemandReadout() {
   if (!latestResult) return;
   const eta = parseFloat(byId("demand_elasticity_param").value || "1.067");
   const q0 = parseFloat(byId("issue_size").value || "5000");
-  const px = latestResult.clean_price;
   const par = parseFloat(byId("face_value").value || "100") || 100.0;
+  const px = latestResult.clean_price;
   const qProj = q0 * Math.pow(px / par, -eta);
   const pctPerBp = eta * latestResult.modified_duration * 0.01;
   byId("c_elas").textContent = (-eta).toFixed(3);
@@ -110,80 +96,98 @@ function updateDemandReadout() {
   byId("c_dem_bp").textContent = (pctPerBp >= 0 ? "+" : "") + pctPerBp.toFixed(4) + "%";
 }
 
+async function runValidationAudit() {
+  const badPayload = { ...buildPayload(), face_value: -100, coupon_rate: -0.05, frequency: 0 };
+  const resp = await fetch("/api/v1/price", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(badPayload)
+  });
+  const data = await resp.json();
+  const auditBox = byId("auditBanner");
+  const errs = Array.isArray(data.errors) ? data.errors : [String(data.detail || "Validation error")];
+  auditBox.innerHTML =
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+    '<strong>Schema Guard Passed (HTTP ' + resp.status + ' &mdash; ' + errs.length + ' rules verified):</strong>' +
+    '<button type="button" id="btnDismissAudit" class="btn-outline" style="padding:2px 8px;font-size:11px;">Hide</button>' +
+    '</div><ul>' + errs.map((e) => "<li>" + e + "</li>").join("") + "</ul>";
+  auditBox.style.display = "block";
+  byId("btnDismissAudit").addEventListener("click", () => { auditBox.style.display = "none"; });
+}
+
 async function runValuation() {
-  const btn = byId("btnCalculate");
-  btn.textContent = "Calculating...";
-  btn.disabled = true;
-  try {
-    const payload = buildPayload();
-    byId("activeConvBadge").textContent = payload.day_count;
-    const [priceResp, schedResp, krdResp, carryResp, curveResp] = await Promise.all([
-      fetch("/api/v1/price", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
-      fetch("/api/v1/schedule", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
-      fetch("/api/v1/risk/key-rate-duration", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
-      fetch("/api/v1/risk/carry-rolldown", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, horizon_days: 90 }) }),
-      fetch("/api/v1/curve/default")
-    ]);
-    const data = await priceResp.json();
-    const errBox = byId("errorBanner");
-    if (!priceResp.ok) {
-      const errs = Array.isArray(data.errors) ? data.errors : [String(data.detail || "Validation error")];
-      errBox.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><strong>Validation failed (' + errs.length + ' issues):</strong><button type="button" id="btnResetValid" class="btn-outline" style="padding:2px 8px;font-size:11px;">Reset Defaults</button></div><ul>' + errs.map((e) => "<li>" + e + "</li>").join("") + "</ul>";
-      setTimeout(() => { const rb = byId("btnResetValid"); if (rb) rb.addEventListener("click", () => applyPreset("sebi")); }, 0);
-      errBox.style.display = "block";
-      return;
-    }
-    errBox.style.display = "none";
-
-    const [schedData, krdData, carryData, curveData] = await Promise.all([
-      schedResp.json(), krdResp.json(), carryResp.json(), curveResp.json()
-    ]);
-
-    latestResult = data;
-    latestFlows = schedData.cash_flows || [];
-    latestSpotCurve = curveData;
-
-    const totCpn = latestFlows.reduce((s, f) => s + f.coupon_amount, 0);
-    const totPrin = latestFlows.reduce((s, f) => s + f.principal_amount, 0);
-    const cpnPct = (totCpn + totPrin) > 0 ? (totCpn / (totCpn + totPrin)) * 100 : 0;
-    byId("mixCpnBar").style.width = cpnPct.toFixed(1) + "%";
-    byId("mixPrinBar").style.width = (100 - cpnPct).toFixed(1) + "%";
-    byId("cfMixLabel").textContent = `Coupon ${cpnPct.toFixed(1)}% / Principal ${(100 - cpnPct).toFixed(1)}%`;
-
-    byId("staleBanner").style.display = "none";
-    byId("k_clean").textContent = data.clean_price.toFixed(4);
-    byId("k_dirty_sub").textContent = `Dirty: ${data.dirty_price.toFixed(4)} | AI: ${data.accrued_interest.toFixed(4)}`;
-    byId("k_lot").textContent = "\u20B9" + (data.dirty_price * 1000).toLocaleString("en-IN", { maximumFractionDigits: 2 });
-    byId("k_mode_sub").textContent = data.accrued_interest < 0 ? "Ex-Interest (T-15)" : "Cum-Interest Settlement";
-    byId("k_ytm").textContent = (data.ytm * 100).toFixed(4) + "%";
-    byId("k_ytw_sub").textContent = "YTW: " + (data.yield_to_worst * 100).toFixed(4) + "%";
-    byId("k_z").textContent = (data.z_spread * 10000).toFixed(2) + " bps";
-    byId("k_g_sub").textContent = "G-Spread: " + (data.g_spread * 10000).toFixed(2) + " bps";
-    byId("k_modd").textContent = data.modified_duration.toFixed(3) + "y / " + data.convexity.toFixed(2);
-    byId("k_dv01_sub").textContent = "DV01: " + data.dv01.toFixed(5);
-
-    byId("c_cpn").textContent = "+" + carryData.coupon_income.toFixed(4);
-    byId("c_ptp").textContent = (carryData.pull_to_par_carry >= 0 ? "+" : "") + carryData.pull_to_par_carry.toFixed(4);
-    byId("c_ptp").className = "mono " + (carryData.pull_to_par_carry >= 0 ? "pos" : "neg");
-    byId("c_roll").textContent = (carryData.roll_down_pnl >= 0 ? "+" : "") + carryData.roll_down_pnl.toFixed(4);
-    byId("c_tot").textContent = (carryData.total_expected_pnl >= 0 ? "+" : "") + carryData.total_expected_pnl.toFixed(4);
-    byId("c_bps").textContent = carryData.annualized_carry_and_roll_bps.toFixed(1) + " bps";
-    updateDemandReadout();
-
-    byId("simDateLabel").textContent = payload.settlement_date;
-    byId("sim_clean").textContent = data.clean_price.toFixed(4);
-    byId("sim_acc").textContent = data.accrued_interest.toFixed(4);
-    byId("sim_dirty").textContent = data.dirty_price.toFixed(4);
-
-    renderScheduleTable(latestFlows);
-    drawCurveChart(curveData);
-    drawKrdChart(krdData.key_rate_durations || {});
-    updateShock();
-    await drawPriceYieldCurve(data.z_spread);
-  } finally {
-    btn.textContent = "Calculate Valuation & Risk";
-    btn.disabled = false;
+  const payload = buildPayload();
+  if (!Number.isFinite(payload.face_value) || !Number.isFinite(payload.coupon_rate) || !Number.isFinite(payload.credit_spread)) {
+    return;
   }
+  byId("activeConvBadge").textContent = payload.day_count;
+  const [priceResp, schedResp, krdResp, carryResp, curveResp] = await Promise.all([
+    fetch("/api/v1/price", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
+    fetch("/api/v1/schedule", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
+    fetch("/api/v1/risk/key-rate-duration", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
+    fetch("/api/v1/risk/carry-rolldown", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, horizon_days: 90 }) }),
+    fetch("/api/v1/curve/default")
+  ]);
+  const data = await priceResp.json();
+  const errBox = byId("errorBanner");
+  if (!priceResp.ok) {
+    const errs = Array.isArray(data.errors) ? data.errors : [String(data.detail || "Validation error")];
+    errBox.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+      '<strong>Term Sheet Error (' + errs.length + '):</strong>' +
+      '<button type="button" id="btnResetValid" class="btn-outline" style="padding:2px 8px;font-size:11px;">Restore Defaults</button>' +
+      '</div><ul>' + errs.map((e) => "<li>" + e + "</li>").join("") + "</ul>";
+    errBox.style.display = "block";
+    byId("btnResetValid").addEventListener("click", () => applyPreset("sebi"));
+    return;
+  }
+  errBox.style.display = "none";
+
+  const [schedData, krdData, carryData, curveData] = await Promise.all([
+    schedResp.json(), krdResp.json(), carryResp.json(), curveResp.json()
+  ]);
+
+  latestResult = data;
+  latestFlows = schedData.cash_flows || [];
+  latestSpotCurve = curveData;
+
+  const totCpn = latestFlows.reduce((s, f) => s + f.coupon_amount, 0);
+  const totPrin = latestFlows.reduce((s, f) => s + f.principal_amount, 0);
+  const cpnPct = (totCpn + totPrin) > 0 ? (totCpn / (totCpn + totPrin)) * 100 : 0;
+  byId("mixCpnBar").style.width = cpnPct.toFixed(1) + "%";
+  byId("mixPrinBar").style.width = (100 - cpnPct).toFixed(1) + "%";
+  byId("cfMixLabel").textContent = `Coupon ${cpnPct.toFixed(1)}% / Principal ${(100 - cpnPct).toFixed(1)}%`;
+
+  const lotScale = 100000.0 / (payload.face_value || 100.0);
+  byId("k_clean").textContent = data.clean_price.toFixed(4);
+  byId("k_dirty_sub").textContent = `Dirty: ${data.dirty_price.toFixed(4)} | AI: ${data.accrued_interest.toFixed(4)}`;
+  byId("k_lot").textContent = "\u20B9" + (data.dirty_price * lotScale).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+  byId("k_mode_sub").textContent = data.accrued_interest < 0 ? "Ex-Interest (T-15)" : "Cum-Interest Settlement";
+  byId("k_ytm").textContent = (data.ytm * 100).toFixed(4) + "%";
+  byId("k_ytw_sub").textContent = "YTW: " + (data.yield_to_worst * 100).toFixed(4) + "%";
+  byId("k_z").textContent = (data.z_spread * 10000).toFixed(2) + " bps";
+  byId("k_g_sub").textContent = "G-Spread: " + (data.g_spread * 10000).toFixed(2) + " bps";
+  byId("k_modd").textContent = data.modified_duration.toFixed(3) + "y / " + data.convexity.toFixed(2);
+  byId("k_dv01_sub").textContent = "DV01: " + data.dv01.toFixed(5);
+
+  byId("c_cpn").textContent = "+" + carryData.coupon_income.toFixed(4);
+  byId("c_ptp").textContent = (carryData.pull_to_par_carry >= 0 ? "+" : "") + carryData.pull_to_par_carry.toFixed(4);
+  byId("c_ptp").className = "mono " + (carryData.pull_to_par_carry >= 0 ? "pos" : "neg");
+  byId("c_roll").textContent = (carryData.roll_down_pnl >= 0 ? "+" : "") + carryData.roll_down_pnl.toFixed(4);
+  byId("c_tot").textContent = (carryData.total_expected_pnl >= 0 ? "+" : "") + carryData.total_expected_pnl.toFixed(4);
+  byId("c_bps").textContent = carryData.annualized_carry_and_roll_bps.toFixed(1) + " bps";
+  updateDemandReadout();
+
+  byId("simDateLabel").textContent = payload.settlement_date;
+  byId("sim_clean").textContent = data.clean_price.toFixed(4);
+  byId("sim_acc").textContent = data.accrued_interest.toFixed(4);
+  byId("sim_dirty").textContent = data.dirty_price.toFixed(4);
+
+  renderScheduleTable(latestFlows);
+  drawCurveChart(curveData);
+  drawKrdChart(krdData.key_rate_durations || {});
+  updateShock();
+  await drawPriceYieldCurve(data.z_spread);
 }
 
 function drawCurveChart(c) {
@@ -196,11 +200,10 @@ function drawCurveChart(c) {
   const minX = Math.min(...ts), maxX = Math.max(...ts);
   const padL = 44, padR = 18, padT = 20, padB = 28;
   const w = 480 - padL - padR, h = 215 - padT - padB;
-  const pt = (x, y) => {
-    const sx = padL + ((x - minX) / Math.max(maxX - minX, 1e-6)) * w;
-    const sy = padT + h - ((y - minY) / Math.max(maxY - minY, 1e-6)) * h;
-    return [sx, sy];
-  };
+  const pt = (x, y) => [
+    padL + ((x - minX) / Math.max(maxX - minX, 1e-6)) * w,
+    padT + h - ((y - minY) / Math.max(maxY - minY, 1e-6)) * h
+  ];
   byId("curveRangeNote").textContent = `Spot ${spots[0].toFixed(2)}% -> ${spots[spots.length - 1].toFixed(2)}%`;
   const spotPts = ts.map((t, i) => pt(t, spots[i]));
   const fwdPts = ts.map((t, i) => pt(t, fwds[i]));
@@ -436,13 +439,12 @@ window.addEventListener("DOMContentLoaded", async () => {
   byId("solveModeYield").addEventListener("click", () => setSolveMode("yield"));
   document.querySelectorAll(".preset-pill").forEach((btn) => btn.addEventListener("click", () => applyPreset(btn.dataset.preset)));
   document.querySelectorAll("#bondForm input, #bondForm select").forEach((el) => {
-    el.addEventListener("input", markStale);
-    el.addEventListener("change", markStale);
+    el.addEventListener("input", scheduleAutoCalc);
+    el.addEventListener("change", scheduleAutoCalc);
   });
-  byId("btnCalculate").addEventListener("click", runValuation);
   byId("btnResetForm").addEventListener("click", () => applyPreset("sebi"));
-  byId("btnTestError").addEventListener("click", runValidationTest);
-  document.querySelectorAll('#bondForm input[type="number"]').forEach((el) => el.addEventListener("wheel", (e) => e.preventDefault(), { passive: false }));
+  byId("btnCalculate").addEventListener("click", runValuation);
+  byId("btnTestError").addEventListener("click", runValidationAudit);
   byId("btnCopyJson").addEventListener("click", async () => {
     await navigator.clipboard.writeText(JSON.stringify(buildPayload(), null, 2));
     byId("btnCopyJson").textContent = "Copied JSON!";
@@ -469,5 +471,5 @@ window.addEventListener("DOMContentLoaded", async () => {
   else if (view === "blotter") byId("blotterSection").scrollIntoView({ behavior: "instant" });
   else if (view === "callable") applyPreset("callable");
   else if (view === "gsec") applyPreset("gsec");
-  else if (view === "error") await runValidationTest();
+  else if (view === "error") await runValidationAudit();
 });

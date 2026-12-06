@@ -5,7 +5,7 @@ GitHub Repository Link: https://github.com/DEVELOPERBHUVAN587/yubi-challenge-1
 Target Commit Hash: fd93c7a2f88aaf00bd3291d51082034ad25b5c6d
 
 ## 1. Problem Definition
-Institutional fixed-income platforms require deterministic valuation across heterogeneous debt term sheetsÃ¢â‚¬â€spanning zero-coupon, step-up, amortizing, and stub-period bondsÃ¢â‚¬â€without sacrificing sub-millisecond latency or numerical stability. Inaccurate day-count fractions, unadjusted holiday rolls, or diverging yield-to-maturity (YTM) solvers introduce pricing leakage and risk miscalibration across live order books.
+Institutional fixed-income platforms require deterministic valuation across heterogeneous debt term sheetsÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Âspanning zero-coupon, step-up, amortizing, and stub-period bondsÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Âwithout sacrificing sub-millisecond latency or numerical stability. Inaccurate day-count fractions, unadjusted holiday rolls, or diverging yield-to-maturity (YTM) solvers introduce pricing leakage and risk miscalibration across live order books.
 
 ## 2. Solution Approach with Usecase
 When an institutional desk prices a primary issuance or secondary quote, the engine executes four deterministic stages:

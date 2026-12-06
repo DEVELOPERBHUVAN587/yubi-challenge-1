@@ -37,11 +37,13 @@ ENGINE = BondPricingEngine()
 
 
 class CurvePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     tenors: list[float] = Field(default_factory=lambda: list(DEFAULT_CURVE.tenors))
     spot_rates: list[float] = Field(default_factory=lambda: list(DEFAULT_CURVE.spot_rates))
 
 
 class BondRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     bond_id: str = "YUBI-CORP-2031"
     face_value: float = 100.0
     coupon_rate: float = 0.075
@@ -61,11 +63,13 @@ class BondRequest(BaseModel):
 
 
 class BidItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     price: float
     quantity: float
 
 
 class DemandClearingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     bids: list[BidItem]
     issue_size: float
 
@@ -236,6 +240,7 @@ def auction_clear_endpoint(req: DemandClearingRequest) -> dict[str, float]:
 
 
 class ParBootstrapRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     tenors: list[float]
     par_yields: list[float]
     frequency: int = 2
@@ -244,6 +249,7 @@ class ParBootstrapRequest(BaseModel):
 
 
 class BatchPriceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     bonds: list[BondRequest]
     parallel: bool = True
 
@@ -304,6 +310,7 @@ class CarryRequest(BondRequest):
 
 
 class CsvIngestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     csv_text: str
 
 

@@ -338,3 +338,5 @@ input[type="range"] { padding: 0; accent-color: var(--accent); cursor: pointer; 
 .mix-prin { background: var(--accent); }
 .compact-scroll { max-height: 156px; margin-top: 10px; }
 .field-highlight input { border-color: var(--accent); background: var(--accent-soft); }
+.banner-ok { display: none; background: var(--pos-soft); border: 1px solid rgba(5, 150, 105, 0.35); color: var(--pos); padding: 8px 10px; border-radius: 6px; font-size: 11.5px; margin-bottom: 10px; }
+.banner-ok ul { margin: 4px 0 0 16px; padding: 0; }
