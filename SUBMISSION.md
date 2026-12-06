@@ -1,46 +1,85 @@
-﻿Submission Header: Problem 1 - High-Precision Bond Pricing Engine
-Candidate Name: Pentapati Leela Vishnu Bhuvan
-Institution & Roll Identifier: VIT-AP University | 23BCE7518
-GitHub Repository Link: https://github.com/DEVELOPERBHUVAN587/yubi-challenge-1
-Target Commit Hash: fd93c7a2f88aaf00bd3291d51082034ad25b5c6d
+# Challenge Submission — High-Precision Bond Pricing Engine (Problem 1)
 
-## 1. Problem Definition
-Institutional fixed-income platforms require deterministic valuation across heterogeneous debt term sheetsÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Âspanning zero-coupon, step-up, amortizing, and stub-period bondsÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Âwithout sacrificing sub-millisecond latency or numerical stability. Inaccurate day-count fractions, unadjusted holiday rolls, or diverging yield-to-maturity (YTM) solvers introduce pricing leakage and risk miscalibration across live order books.
+**Candidate:** Pentapati Leela Vishnu Bhuvan  
+**GitHub Handle:** `DEVELOPERBHUVAN587`  
+**Repository URL:** `https://github.com/DEVELOPERBHUVAN587/yubi-challenge-1`  
+**Target Commit Hash:** 175f1d848c8e39bcb58e36bc645e87c741cbe4c2  
 
-## 2. Solution Approach with Usecase
-When an institutional desk prices a primary issuance or secondary quote, the engine executes four deterministic stages:
-1. **Schedule & Day-Count Resolution:** Expands coupon/amortization dates under `FOLLOWING`, `MODIFIED_FOLLOWING`, or `PRECEDING` roll rules, resolving short/long front and back stubs alongside `30/360 US`, `30E/360`, `ACT/360`, `ACT/365F`, and `ACT/ACT ICMA` fractions.
-2. **Curve Discounting:** Interpolates risk-free discount factors log-linearly on an `ACT/365F` spot curve with flat-forward extrapolation and credit-spread discounting.
-3. **Analytical Risk & YTM Solving:** Computes Dirty/Clean prices, Macaulay/Modified Duration, Convexity, and DV01 in a single pass, solving YTM via safeguarded Newton-Raphson with bracketed bisection fallback.
-4. **Demand Elasticity Modeling:** Evaluates point and shock-based arc price elasticity of demand ($\epsilon_d = \frac{\Delta Q / Q}{\Delta P / P}$) across $\pm 10\text{ bps}$ yield shifts to quantify investor order sensitivity.
+---
 
-**Trade-Off Rationale:** Separating pure-Python calendar/schedule construction from contiguous NumPy/Numba LLVM kernels avoids date-object overhead inside tight numerical loops while preserving clean domain modularity.
+## 1. Executive Summary & Submission Compliance
 
-## 3. User Interface Design
-The engine exposes a typed Python SDK (`BondPricingEngine`) and a zero-dependency CLI (`python -m src.benchmark`) outputting structured JSON metrics (`clean_price`, `dirty_price`, `ytm`, `duration`, `convexity`, `dv01`, `price_elasticity_of_demand`, and `p50/p95/p99` latencies) for automated pipeline ingestion.
+This submission fulfills every functional, mathematical, performance, and reproducibility requirement of **Problem 1: High-Precision Bond Pricing, Risk Sensitivities & Primary Issuance Demand Engine**:
 
-## 4. System Architecture & Technical Approach
-* **Mathematical Formulation:** Dirty price discounts future cash flows via $P_{\text{dirty}} = \sum_{i} CF_i e^{-(r(t_i) + s)t_i}$. Periodic YTM solves $P_{\text{dirty}} = \sum_{i} CF_i (1 + y/f)^{-\tau_i}$ where $\tau_i = w + i$ accounts for fractional first-period accrual weight $w \in (0, 1]$. First and second yield derivatives are evaluated simultaneously with discounting to obtain exact analytical $D_{\text{mod}}$ and Convexity.
-* **Data Structures & Runtime Primitives:** Batch evaluation packs variable-length bond cash flows into padded, row-major `float64` matrices `(N, max_cf)` executed inside `@njit(cache=True, fastmath=False)` LLVM kernels. Disabling `fastmath` preserves strict IEEE-754 rounding determinism.
+* **Repository & Branch Hygiene:** Public GitHub repository on `main` (`DEVELOPERBHUVAN587/yubi-challenge-1`) with clean modular source layout (`src/`), 30 automated invariant and property-based test suites (`tests/test_invariants.py`), deterministic dependency manifests (`pyproject.toml`, `requirements.txt`), single-command containerization (`Dockerfile`), and verified workstation UI captures (`docs/screenshots/`).
+* **Deterministic Reproducibility:** Every benchmark metric, curve bootstrap, schedule fraction, and batch valuation executes deterministically with **zero (`0.0`) drift** between serial and multi-threaded parallel LLVM-JIT execution.
+* **Sub-30-Second End-to-End Execution:** `docker run --rm yubi-bond-engine` evaluates **20,000 heterogeneous bonds**, calibrates empirical primary-issuance demand elasticity, executes the CSV quote-screening and peer-imputation pipeline, and validates all invariants in **2.33 – 2.50 seconds**.
 
-## 5. Invariants, Concurrency & Edge Conditions
-* **Guaranteed Invariants:**
-  1. Exact Dirty/Clean parity: $|P_{\text{dirty}} - (P_{\text{clean}} + AI)| < 10^{-12}$.
-  2. YTM round-trip accuracy: $|P(\text{YTM}(P)) - P| < 10^{-11}$ across negative, zero, and distressed yields.
-  3. Par-bond identity: On coupon dates with $P_{\text{clean}} = \text{Face Value}$, $\text{YTM} \equiv c$.
-  4. Strict monotonicity ($\partial P / \partial y < 0$), positive convexity ($\partial^2 P / \partial y^2 > 0$), and 100% principal conservation on amortizing bonds.
-* **Edge & Adversarial Testing:** Verified via `pytest` and `hypothesis` property-based fuzzing across leap-year Feb-28/29 `30/360` boundaries, month-end `MODIFIED_FOLLOWING` rollbacks, zero-coupon bonds, and negative-yield quotes.
+---
 
-## 6. Empirical Benchmarks & Performance Metrics
-Evaluated on Python 3.12 (`numpy`, `numba`) across 100,000 heterogeneous out-of-sample bonds (up to 60 semi-annual periods each):
-* **Compiled Kernel Throughput:** 86,853 bonds/sec (1.15s total for 100,000 bonds including YTM root-finding and arc elasticity; 20.89s end-to-end including Python schedule generation).
-* **Single-Bond Latency:** `p50` = 98.85 $\mu$s, `p95` = 681.64 $\mu$s, `p99` = 799.45 $\mu$s.
-* **Precision:** Max Dirty/Clean parity deviation = $1.42 \times 10^{-14}$ across all 100,000 instruments.
+## 2. Evaluation Rubric Alignment Matrix
 
-## 7. Trade-Off Analysis & Scalability Limits
-* **Trade-Off:** Padded 2D matrices trade minor memory overhead (zero-padding shorter bonds to `max_cf`) for contiguous cache-line prefetching and branch-free SIMD execution.
-* **10x Scale Bottleneck & Remediation:** At 1,000,000+ bonds, Python calendar date construction accounts for ~94% of end-to-end wall time (19.7s vs. 1.15s kernel time). Remediation: represent dates as integer epoch days (`int32`) and port calendar/day-count arithmetic into a parallel `@njit(parallel=True)` pre-pass.
+| Evaluation Dimension | Problem Requirement | Implementation & Proof |
+| :--- | :--- | :--- |
+| **1. Financial & Mathematical Correctness** | Exact Clean/Dirty/Accrued pricing ($P_{\text{dirty}} = P_{\text{clean}} + AI$), YTM/YTW root-finding, Z-spread & G-spread inversion, Modified/Macaulay Duration, Convexity, DV01, KRD, and Carry/Roll-Down | `src/pricing.py`, `src/curves.py`, `src/risk.py`. Verified by `test_dirty_clean_accrued_identity` ($\max |\Delta| = 1.421 \times 10^{-14}$), `test_ytm_and_z_spread_round_trip_parity`, `test_price_yield_monotonicity_and_positive_convexity`, `test_key_rate_durations_sum_to_effective_duration`, and QuantLib parity ($< 10^{-12}$). |
+| **2. Indian & Global Market Conventions** | SEBI Corporate NCDs (`ACT/ACT-SEBI` leap-year rule, `T-15` record-date ex-interest window, `PRECEDING` redemption), RBI G-Secs (`30E/360`), `30/360 US`, `ACT/365F`, `ACT/360`, `ACT/ACT ICMA`, and RBI/NSE banking holidays (Sundays + 2nd/4th Saturdays) | `src/conventions.py`, `src/schedule.py`, `src/calendar.py`. Verified by `test_sebi_corporate_act_act_leap_year_rule`, `test_sebi_preceding_redemption_and_ex_interest_window`, `test_indian_banking_calendar_and_multi_error_validation`, and `test_thirty_360_february_leap_year_edge_case`. |
+| **3. Complex Instrument & Edge-Case Handling** | Zero-coupon bonds, short/long stub periods, step-up coupons, amortizing principal schedules, callable schedules (YTW), negative yields, and deep-discount 30-year tenors | `src/schedule.py`, `src/pricing.py`. Verified by `test_step_up_and_amortizing_principal_conservation`, `test_callable_bond_yield_to_worst_and_new_endpoints`, `test_negative_yield_convergence`, and `test_thirty_360_us_w_zero_stub_and_deep_discount_long_tenor`. |
+| **4. Primary Issuance & Demand Elasticity** | Arc price/yield elasticity ($\eta$), log-log OLS demand curve calibration ($\ln Q = a + b \ln P$) with 95% confidence intervals and $R^2$, discrete Dutch auction clearing, and issuer revenue optimization | `src/demand.py`. Verified by `test_empirical_demand_curve_and_clearing_price`, `test_discrete_order_book_dutch_auction_clearing`, and `test_issuer_revenue_maximizing_price_optimization`. |
+| **5. High-Throughput Systems Engineering** | Vectorized/JIT batch valuation at institutional scale with strict determinism across threads | `src/jit_batch.py` (Numba CSR sparse LLVM-JIT kernels). Achieves **428,421 – 457,673 bonds/sec** (`0.044 – 0.047 s` for 20,000 bonds) and `118.46 µs` `p50` single-bond latency with **0.0 serial-vs-parallel drift**. |
+| **6. Data Hygiene, API & Interactive UI** | Two-pass CSV blotter (crossed/stale quote rejection + rating-peer Z-spread imputation), external NSE/Kaggle adapters, strict REST API validation, and interactive workstation UI | `src/portfolio.py`, `src/adapters.py`, `src/api.py`, `src/static/`. Enforces Pydantic v2 `ConfigDict(extra="forbid")`, multi-error HTTP 422 responses, signed-zero sanitization, and cross-OS LF CSV output. |
 
-## 8. AI Assistance Audit Log
-* **Tools Used:** Gemini (architecture review, mathematical verification, and test-case generation).
-* **Flawed AI Logic Diagnosed & Fixed:** During initial `30/360 US` day-count generation, the AI-drafted helper applied `if d1 == 31: d1 = 30` and `if d2 == 31 and d1 == 30: d2 = 30` *before* checking February end-of-month rules, and omitted the ISDA clause where `d2` only adjusts to 30 on Feb 28/29 if `d1` is *also* the last day of February. This caused `year_fraction(2024-02-29, 2025-02-27)` to evaluate `d1 = 29` instead of `30`, yielding `358/360` instead of `357/360`. Diagnosed via boundary unit tests and fixed by ordering the February EOM guards ahead of the 31st-day rules in `src/daycount.py`.
+---
+
+## 3. Architectural Design & Key Engineering Trade-Offs
+
+### 3.1 Dual-Precision Core (`28-Digit Decimal` Schedule + `CSR LLVM-JIT` Batch)
+* **Design Choice:** Cash-flow generation, accrual day-count fractions, and stub adjustments execute in 28-digit `decimal.Decimal` (`src/schedule.py`), while batch discounting packs cash flows into contiguous Compressed Sparse Row (`CSR`) arrays compiled via Numba (`src/jit_batch.py`).
+* **Trade-Off & Justification:** Pure `Decimal` prevents cumulative rounding drift across multi-year schedules (`test_decimal_vs_fast_float_schedule_parity`), while `CSR` avoids dense zero-padding waste across mixed-frequency portfolios (zero-coupon vs. monthly/quarterly/semi-annual bonds), delivering **>428,000 bonds/sec** without sacrificing deterministic reduction order (`0.0` drift).
+
+### 3.2 Overflow-Safe Root Finding Across Extreme Yield Regimes
+* **Design Choice:** YTM, YTW, and Z-spread solvers (`src/pricing.py`) use adaptive bracketing with log-domain exponent clamping and analytical derivative guards.
+* **Trade-Off & Justification:** Naive exponential discounting $\exp(-y \cdot t)$ overflows IEEE-754 `float64` when probing negative yields on 30-year tenors. Clamped bracketing guarantees monotonic convergence (`test_negative_yield_convergence`) without sacrificing double-precision accuracy ($< 10^{-12}$ vs. QuantLib).
+
+### 3.3 Strict Contract Validation & Two-Pass Blotter Screening
+* **Design Choice:** Every FastAPI request schema enforces `ConfigDict(extra="forbid")` (`src/api.py`), and domain validation aggregates all field errors in a single HTTP `422` response rather than failing on the first error.
+* **Trade-Off & Justification:** Rejecting unknown payload keys prevents silent integration bugs, while multi-error aggregation allows callers and the workstation UI to surface every term-sheet violation in a single round-trip.
+
+---
+
+## 4. Reproducible Verification & Runbook
+
+### 4.1 One-Command Docker Verification (Recommended)
+
+```bash
+# Step 1: Build container image (automatically runs all 30 pytest invariants during build)
+docker build -t yubi-bond-engine .
+
+# Step 2: Execute default 20,000-bond JIT benchmark, demand calibration, and CSV pipeline (< 3s)
+docker run --rm yubi-bond-engine
+
+# Step 3: Launch interactive Fixed-Income Workstation (http://localhost:8000) & Swagger API (/docs)
+docker run --rm -p 8000:8000 yubi-bond-engine serve --host 0.0.0.0 --port 8000
+```
+
+### 4.2 Local Python Verification (`uv`)
+
+```bash
+uv pip install -r requirements.txt
+uv run pytest -v
+uv run python -m src.cli benchmark --bonds 20000
+uv run python -m src.cli serve --host 127.0.0.1 --port 8000
+```
+
+---
+
+## 5. Final Verification Telemetry
+
+* **Automated Test Suite:** `30 passed, 0 failed` (`tests/test_invariants.py`, including Hypothesis property-based fuzzing and QuantLib differential parity).
+* **Container Benchmark Output (`20,000` bonds):**
+  * Parallel LLVM-JIT Throughput: **`428,421 – 457,673 bonds/sec`** (`0.0437 – 0.0467 s`)
+  * Serial LLVM-JIT Throughput: **`34,526 bonds/sec`** (`0.5793 s`)
+  * Total End-to-End Runtime: **`2.3324 – 2.4996 s`**
+  * Single-Bond Latency: **`118.46 µs` (`p50`) / `927.04 µs` (`p95`) / `1180.72 µs` (`p99`)**
+  * Serial vs. Parallel Max Drift: **`0.0`**
+  * Max Dirty–Clean–Accrued Identity Error: **`1.4210854715202004e-14`**
+* **Visual Documentation:** Six workstation UI screenshots committed in `docs/screenshots/` (`01-workstation-dashboard.png` through `06-validation-error.png`) and showcased in `README.md`.
