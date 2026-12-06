@@ -702,3 +702,14 @@ def test_issuer_revenue_maximizing_price_optimization() -> None:
     assert 99.80 <= opt["optimal_offering_price"] <= 100.65
     assert opt["max_expected_proceeds"] > 0.0
     assert opt["demand_pct_change_per_bp_yield"] > 0.0
+
+
+def test_strict_unknown_api_fields_and_workstation_controls() -> None:
+    client = TestClient(app)
+    bad = client.post("/api/v1/price", json={"coupen_rate": 0.08})
+    assert bad.status_code == 422
+    root = Path(__file__).resolve().parent.parent / "src" / "static"
+    html = (root / "index.html").read_text(encoding="utf-8")
+    js = (root / "app.js").read_text(encoding="utf-8")
+    assert "solveModePrice" in html and "shockTableBody" in html and "btnCopyJson" in html
+    assert "bindChartHover" in js and "renderShockLadder" in js

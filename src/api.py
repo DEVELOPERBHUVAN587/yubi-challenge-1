@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from src.errors import InvalidTermSheetError
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from src.models import (
     BondTermSheet,

@@ -1,18 +1,8 @@
-
-function updateDemandReadout() {
-  if (!latestResult) return;
-  const eta = parseFloat(byId("demand_elasticity_param").value || "1.067");
-  const q0 = parseFloat(byId("issue_size").value || "5000");
-  const px = latestResult.clean_price;
-  const qProj = q0 * Math.pow(px / 100.0, -eta);
-  const pctPerBp = eta * latestResult.modified_duration * 0.01;
-  byId("c_elas").textContent = (-eta).toFixed(3);
-  byId("c_dem_q").textContent = qProj.toFixed(1) + " Cr";
-  byId("c_dem_bp").textContent = (pctPerBp >= 0 ? "+" : "") + pctPerBp.toFixed(4) + "%";
-}
-
 ﻿let latestResult = null;
 let latestFlows = [];
+let latestCurvePts = [];
+let latestSpotCurve = null;
+let solveMode = "price";
 
 function byId(id) {
   return document.getElementById(id);
@@ -20,6 +10,21 @@ function byId(id) {
 
 function markStale() {
   byId("staleBanner").style.display = "block";
+}
+
+function setSolveMode(mode) {
+  solveMode = mode;
+  byId("solveModePrice").classList.toggle("active", mode === "price");
+  byId("solveModeYield").classList.toggle("active", mode === "yield");
+  byId("mktPxField").classList.toggle("field-highlight", mode === "yield");
+  byId("spreadField").classList.toggle("field-highlight", mode === "price");
+  if (mode === "yield" && byId("market_clean_price").value.trim() === "") {
+    byId("market_clean_price").value = latestResult ? latestResult.clean_price.toFixed(4) : "101.25";
+  }
+  if (mode === "price") {
+    byId("market_clean_price").value = "";
+  }
+  runValuation();
 }
 
 function applyPreset(kind) {
@@ -32,9 +37,7 @@ function applyPreset(kind) {
   };
   const p = presets[kind];
   if (!p) return;
-  document.querySelectorAll(".preset-pill").forEach((el) => {
-    el.classList.toggle("active", el.dataset.preset === kind);
-  });
+  document.querySelectorAll(".preset-pill").forEach((el) => el.classList.toggle("active", el.dataset.preset === kind));
   byId("bond_id").value = p[0];
   byId("coupon_rate").value = p[1];
   byId("frequency").value = p[2];
@@ -44,6 +47,9 @@ function applyPreset(kind) {
   byId("ex_interest_days").value = p[6];
   byId("call_date").value = p[7];
   byId("market_clean_price").value = p[8];
+  solveMode = p[8] !== "" ? "yield" : "price";
+  byId("solveModePrice").classList.toggle("active", solveMode === "price");
+  byId("solveModeYield").classList.toggle("active", solveMode === "yield");
   byId("activeConvBadge").textContent = p[3];
   runValuation();
 }
@@ -52,6 +58,7 @@ function buildPayload(spreadOverride = null, settleOverride = null) {
   const mktRaw = byId("market_clean_price").value.trim();
   const callRaw = byId("call_date").value.trim();
   const faceVal = parseFloat(byId("face_value").value);
+  const useMkt = spreadOverride === null && settleOverride === null && (solveMode === "yield" || mktRaw !== "") && mktRaw !== "";
   return {
     bond_id: byId("bond_id").value.trim() || "BOND-01",
     face_value: Number.isFinite(faceVal) ? faceVal : 100.0,
@@ -63,11 +70,23 @@ function buildPayload(spreadOverride = null, settleOverride = null) {
     day_count: byId("day_count").value,
     bdc: byId("bdc").value,
     credit_spread: spreadOverride !== null ? spreadOverride : parseFloat(byId("credit_spread").value),
-    market_clean_price: spreadOverride === null && settleOverride === null && mktRaw !== "" ? parseFloat(mktRaw) : null,
+    market_clean_price: useMkt ? parseFloat(mktRaw) : null,
     demand_elasticity_param: parseFloat(byId("demand_elasticity_param").value || "1.067"),
     ex_interest_days: parseInt(byId("ex_interest_days").value || "0", 10),
     call_schedule: callRaw !== "" ? [[callRaw, Number.isFinite(faceVal) ? faceVal : 100.0]] : []
   };
+}
+
+function updateDemandReadout() {
+  if (!latestResult) return;
+  const eta = parseFloat(byId("demand_elasticity_param").value || "1.067");
+  const q0 = parseFloat(byId("issue_size").value || "5000");
+  const px = latestResult.clean_price;
+  const qProj = q0 * Math.pow(px / 100.0, -eta);
+  const pctPerBp = eta * latestResult.modified_duration * 0.01;
+  byId("c_elas").textContent = (-eta).toFixed(3);
+  byId("c_dem_q").textContent = qProj.toFixed(1) + " Cr";
+  byId("c_dem_bp").textContent = (pctPerBp >= 0 ? "+" : "") + pctPerBp.toFixed(4) + "%";
 }
 
 async function runValuation() {
@@ -84,7 +103,6 @@ async function runValuation() {
       fetch("/api/v1/risk/carry-rolldown", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, horizon_days: 90 }) }),
       fetch("/api/v1/curve/default")
     ]);
-
     const data = await priceResp.json();
     const errBox = byId("errorBanner");
     if (!priceResp.ok) {
@@ -101,13 +119,20 @@ async function runValuation() {
 
     latestResult = data;
     latestFlows = schedData.cash_flows || [];
+    latestSpotCurve = curveData;
+
+    const totCpn = latestFlows.reduce((s, f) => s + f.coupon_amount, 0);
+    const totPrin = latestFlows.reduce((s, f) => s + f.principal_amount, 0);
+    const cpnPct = (totCpn + totPrin) > 0 ? (totCpn / (totCpn + totPrin)) * 100 : 0;
+    byId("mixCpnBar").style.width = cpnPct.toFixed(1) + "%";
+    byId("mixPrinBar").style.width = (100 - cpnPct).toFixed(1) + "%";
+    byId("cfMixLabel").textContent = `Coupon ${cpnPct.toFixed(1)}% / Principal ${(100 - cpnPct).toFixed(1)}%`;
 
     byId("staleBanner").style.display = "none";
     byId("k_clean").textContent = data.clean_price.toFixed(4);
-    byId("k_dirty_sub").textContent = "Dirty: " + data.dirty_price.toFixed(4);
-    byId("k_acc").textContent = data.accrued_interest.toFixed(4);
-    byId("k_acc").className = "kpi-value mono " + (data.accrued_interest < 0 ? "warn-txt" : "");
-    byId("k_mode_sub").textContent = data.accrued_interest < 0 ? "Ex-Interest Window (T-15)" : "Cum-Interest Accrual";
+    byId("k_dirty_sub").textContent = `Dirty: ${data.dirty_price.toFixed(4)} | AI: ${data.accrued_interest.toFixed(4)}`;
+    byId("k_lot").textContent = "\u20B9" + (data.dirty_price * 1000).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+    byId("k_mode_sub").textContent = data.accrued_interest < 0 ? "Ex-Interest (T-15)" : "Cum-Interest Settlement";
     byId("k_ytm").textContent = (data.ytm * 100).toFixed(4) + "%";
     byId("k_ytw_sub").textContent = "YTW: " + (data.yield_to_worst * 100).toFixed(4) + "%";
     byId("k_z").textContent = (data.z_spread * 10000).toFixed(2) + " bps";
@@ -152,11 +177,11 @@ function drawCurveChart(c) {
   const pt = (x, y) => {
     const sx = padL + ((x - minX) / Math.max(maxX - minX, 1e-6)) * w;
     const sy = padT + h - ((y - minY) / Math.max(maxY - minY, 1e-6)) * h;
-    return `${sx.toFixed(1)},${sy.toFixed(1)}`;
+    return [sx, sy];
   };
   byId("curveRangeNote").textContent = `Spot ${spots[0].toFixed(2)}% -> ${spots[spots.length - 1].toFixed(2)}%`;
-  const spotPoly = ts.map((t, i) => pt(t, spots[i])).join(" ");
-  const fwdPoly = ts.map((t, i) => pt(t, fwds[i])).join(" ");
+  const spotPts = ts.map((t, i) => pt(t, spots[i]));
+  const fwdPts = ts.map((t, i) => pt(t, fwds[i]));
   const midY = (minY + maxY) / 2;
   byId("curveChart").innerHTML = `
     <line x1="${padL}" y1="${padT}" x2="462" y2="${padT}" stroke="#cbd5e1" stroke-opacity="0.45" />
@@ -167,16 +192,30 @@ function drawCurveChart(c) {
     <text x="6" y="${padT + h}" fill="#64748b" font-size="10">${minY.toFixed(2)}%</text>
     <text x="${padL}" y="205" fill="#64748b" font-size="10">${minX}Y</text>
     <text x="444" y="205" fill="#64748b" font-size="10">${maxX}Y</text>
-    <polyline fill="none" stroke="#1d4ed8" stroke-width="2.4" points="${spotPoly}" />
-    <polyline fill="none" stroke="#059669" stroke-width="2.0" stroke-dasharray="5,4" points="${fwdPoly}" />
+    <polyline fill="none" stroke="#1d4ed8" stroke-width="2.4" points="${spotPts.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ")}" />
+    <polyline fill="none" stroke="#059669" stroke-width="2.0" stroke-dasharray="5,4" points="${fwdPts.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ")}" />
+    <g id="curveHover"></g>
   `;
+  byId("curveChart").onmousemove = (ev) => {
+    const rect = byId("curveChart").getBoundingClientRect();
+    const mx = ((ev.clientX - rect.left) / rect.width) * 480;
+    let best = 0;
+    spotPts.forEach((p, i) => { if (Math.abs(p[0] - mx) < Math.abs(spotPts[best][0] - mx)) best = i; });
+    const [cx, cy] = spotPts[best];
+    byId("curveHover").innerHTML = `
+      <line x1="${cx.toFixed(1)}" y1="${padT}" x2="${cx.toFixed(1)}" y2="${padT + h}" stroke="#64748b" stroke-dasharray="3,3" />
+      <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.5" fill="#1d4ed8" />
+      <text x="${Math.min(cx + 8, 315).toFixed(1)}" y="34" fill="#0f172a" font-size="10" font-weight="600">${ts[best]}Y: Spot ${spots[best].toFixed(2)}% | Fwd ${fwds[best].toFixed(2)}%</text>
+    `;
+  };
+  byId("curveChart").onmouseleave = () => { byId("curveHover").innerHTML = ""; };
 }
 
 function drawKrdChart(krds) {
   const entries = Object.entries(krds);
   if (!entries.length) return;
   const maxV = Math.max(...entries.map((e) => Math.abs(e[1])), 0.01);
-  const w = 480, h = 215, padL = 24, padR = 16, padT = 22, padB = 28;
+  const w = 480, h = 198, padL = 24, padR = 16, padT = 20, padB = 26;
   const barW = (w - padL - padR) / entries.length;
   byId("krdChart").innerHTML = entries.map(([lbl, val], i) => {
     const bh = (Math.max(val, 0) / maxV) * (h - padT - padB);
@@ -185,32 +224,52 @@ function drawKrdChart(krds) {
     const fill = val > 0.25 ? "#1d4ed8" : "#93c5fd";
     return `
       <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(barW - 10, 8).toFixed(1)}" height="${bh.toFixed(1)}" fill="${fill}" rx="3" />
-      <text x="${(x + barW / 2 - 5).toFixed(1)}" y="${h - 10}" fill="#64748b" font-size="9.5" text-anchor="middle">${lbl}</text>
-      <text x="${(x + barW / 2 - 5).toFixed(1)}" y="${Math.max(y - 5, 13).toFixed(1)}" fill="#475569" font-size="9" text-anchor="middle">${val.toFixed(2)}</text>
+      <text x="${(x + barW / 2 - 5).toFixed(1)}" y="${h - 9}" fill="#64748b" font-size="9.5" text-anchor="middle">${lbl}</text>
+      <text x="${(x + barW / 2 - 5).toFixed(1)}" y="${Math.max(y - 4, 12).toFixed(1)}" fill="#475569" font-size="9" text-anchor="middle">${val.toFixed(2)}</text>
     `;
   }).join("");
 }
 
+function renderShockLadder(pts) {
+  const ladderShifts = new Set([-200, -100, -50, -25, 0, 25, 50, 100, 200]);
+  const base = pts.find((p) => p.bps === 0) || pts[6];
+  byId("shockTableBody").innerHTML = pts.filter((p) => ladderShifts.has(p.bps)).map((p) => {
+    const exactDp = p.dirty_price - base.dirty_price;
+    const dy = (p.ytm - base.ytm);
+    const taylorDp = (-base.modified_duration * base.dirty_price * dy) + (0.5 * base.convexity * base.dirty_price * dy * dy);
+    return `<tr>
+      <td class="mono">${p.bps >= 0 ? "+" : ""}${p.bps} bps</td>
+      <td class="num mono">${(p.ytm * 100).toFixed(2)}%</td>
+      <td class="num mono">${p.dirty_price.toFixed(4)}</td>
+      <td class="num mono ${exactDp >= 0 ? "pos" : "neg"}">${exactDp >= 0 ? "+" : ""}${exactDp.toFixed(4)}</td>
+      <td class="num mono">${taylorDp >= 0 ? "+" : ""}${taylorDp.toFixed(4)}</td>
+    </tr>`;
+  }).join("");
+}
+
 async function drawPriceYieldCurve(baseSpread) {
-  const offsets = [-0.03, -0.025, -0.02, -0.015, -0.01, -0.005, 0, 0.005, 0.01, 0.015, 0.02, 0.025, 0.03];
-  const pts = await Promise.all(offsets.map(async (ds) => {
-    const r = await fetch("/api/v1/price", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(buildPayload(baseSpread + ds)) });
-    return r.json();
+  const bpsList = [-250, -200, -150, -100, -50, -25, 0, 25, 50, 100, 150, 200, 250];
+  const pts = await Promise.all(bpsList.map(async (bps) => {
+    const r = await fetch("/api/v1/price", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(buildPayload(baseSpread + bps * 1e-4)) });
+    const d = await r.json();
+    return { ...d, bps };
   }));
+  latestCurvePts = pts;
+  renderShockLadder(pts);
+
   const xs = pts.map((p) => p.ytm * 100);
   const ys = pts.map((p) => p.clean_price);
   const minX = Math.min(...xs), maxX = Math.max(...xs);
   const minY = Math.min(...ys), maxY = Math.max(...ys);
   const padL = 46, padR = 18, padT = 20, padB = 28;
   const w = 480 - padL - padR, h = 215 - padT - padB;
-  const toSvg = (x, y) => {
-    const sx = padL + ((x - minX) / Math.max(maxX - minX, 1e-6)) * w;
-    const sy = padT + h - ((y - minY) / Math.max(maxY - minY, 1e-6)) * h;
-    return `${sx.toFixed(1)},${sy.toFixed(1)}`;
-  };
+  const toSvg = (x, y) => [
+    padL + ((x - minX) / Math.max(maxX - minX, 1e-6)) * w,
+    padT + h - ((y - minY) / Math.max(maxY - minY, 1e-6)) * h
+  ];
   byId("pyRangeNote").textContent = `Px ${minY.toFixed(1)}-${maxY.toFixed(1)} | YTM ${minX.toFixed(2)}%-${maxX.toFixed(2)}%`;
-  const poly = pts.map((p, i) => toSvg(xs[i], ys[i])).join(" ");
-  const mid = toSvg(xs[6], ys[6]).split(",");
+  const svgPts = pts.map((p, i) => toSvg(xs[i], ys[i]));
+  const mid = svgPts[6];
   byId("pyChart").innerHTML = `
     <line x1="${padL}" y1="${padT}" x2="462" y2="${padT}" stroke="#cbd5e1" stroke-opacity="0.45" />
     <line x1="${padL}" y1="${padT + h / 2}" x2="462" y2="${padT + h / 2}" stroke="#cbd5e1" stroke-opacity="0.45" />
@@ -220,9 +279,32 @@ async function drawPriceYieldCurve(baseSpread) {
     <text x="6" y="${padT + h}" fill="#64748b" font-size="10">${minY.toFixed(1)}</text>
     <text x="${padL}" y="205" fill="#64748b" font-size="10">${minX.toFixed(2)}%</text>
     <text x="424" y="205" fill="#64748b" font-size="10">${maxX.toFixed(2)}%</text>
-    <polyline fill="none" stroke="#1d4ed8" stroke-width="2.5" points="${poly}" />
-    <circle cx="${mid[0]}" cy="${mid[1]}" r="5" fill="#059669" stroke="#ffffff" stroke-width="1.5" />
+    <polyline fill="none" stroke="#1d4ed8" stroke-width="2.5" points="${svgPts.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ")}" />
+    <circle cx="${mid[0].toFixed(1)}" cy="${mid[1].toFixed(1)}" r="5" fill="#059669" stroke="#ffffff" stroke-width="1.5" />
+    <g id="pyHover"></g>
   `;
+  byId("pyChart").onmousemove = (ev) => {
+    const rect = byId("pyChart").getBoundingClientRect();
+    const mx = ((ev.clientX - rect.left) / rect.width) * 480;
+    let best = 0;
+    svgPts.forEach((p, i) => { if (Math.abs(p[0] - mx) < Math.abs(svgPts[best][0] - mx)) best = i; });
+    const [cx, cy] = svgPts[best];
+    const p = pts[best];
+    byId("pyHover").innerHTML = `
+      <line x1="${cx.toFixed(1)}" y1="${padT}" x2="${cx.toFixed(1)}" y2="${padT + h}" stroke="#64748b" stroke-dasharray="3,3" />
+      <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.5" fill="#1d4ed8" />
+      <text x="${Math.min(cx + 8, 285).toFixed(1)}" y="34" fill="#0f172a" font-size="10" font-weight="600">${p.bps >= 0 ? "+" : ""}${p.bps}bp | YTM ${(p.ytm * 100).toFixed(2)}% | Px ${p.clean_price.toFixed(2)}</text>
+    `;
+  };
+  byId("pyChart").onclick = (ev) => {
+    const rect = byId("pyChart").getBoundingClientRect();
+    const mx = ((ev.clientX - rect.left) / rect.width) * 480;
+    let best = 0;
+    svgPts.forEach((p, i) => { if (Math.abs(p[0] - mx) < Math.abs(svgPts[best][0] - mx)) best = i; });
+    byId("shockSlider").value = String(pts[best].bps);
+    updateShock();
+  };
+  byId("pyChart").onmouseleave = () => { byId("pyHover").innerHTML = ""; };
 }
 
 function updateShock() {
@@ -248,11 +330,7 @@ async function updateSettlementScrub() {
   if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0) return;
   const simDate = new Date(t0 + pct * (t1 - t0)).toISOString().slice(0, 10);
   byId("simDateLabel").textContent = simDate;
-  const r = await fetch("/api/v1/schedule", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(buildPayload(null, simDate))
-  });
+  const r = await fetch("/api/v1/schedule", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(buildPayload(null, simDate)) });
   if (r.ok) {
     const d = await r.json();
     byId("sim_clean").textContent = d.clean_price.toFixed(4);
@@ -279,23 +357,16 @@ function downloadScheduleCsv() {
   if (!latestFlows.length) return;
   const header = "accrual_start,accrual_end,payment_date,year_fraction,coupon_amount,principal_amount,total_cash_flow\n";
   const rows = latestFlows.map((c) => `${c.accrual_start},${c.accrual_end},${c.payment_date},${c.year_fraction},${c.coupon_amount},${c.principal_amount},${c.total_cash_flow}`).join("\n");
-  const blob = new Blob([header + rows], { type: "text/csv" });
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
+  a.href = URL.createObjectURL(new Blob([header + rows], { type: "text/csv" }));
   a.download = `${byId("bond_id").value || "bond"}_schedule.csv`;
   a.click();
 }
 
 async function runAuction() {
   let bids;
-  try {
-    bids = JSON.parse(byId("bids_json").value);
-  } catch (e) {
-    alert("Invalid JSON in Order Book Bids: " + e.message);
-    return;
-  }
-  const issue_size = parseFloat(byId("issue_size").value);
-  const payload = JSON.stringify({ bids, issue_size });
+  try { bids = JSON.parse(byId("bids_json").value); } catch (e) { alert("Invalid JSON: " + e.message); return; }
+  const payload = JSON.stringify({ bids, issue_size: parseFloat(byId("issue_size").value) });
   const [aRes, cRes] = await Promise.all([
     fetch("/api/v1/demand/auction-clear", { method: "POST", headers: { "Content-Type": "application/json" }, body: payload }).then((r) => r.json()),
     fetch("/api/v1/demand/clearing-price", { method: "POST", headers: { "Content-Type": "application/json" }, body: payload }).then((r) => r.json())
@@ -317,15 +388,8 @@ async function runSampleBlotter() {
     "IN002026Z019,SOV,0.0000,2026-06-11,2027-06-10,2026-12-07,0,ACT/365F,0,96.74,96.72,96.76",
     "BAD-CROSSED-01,AA,0.0850,2024-01-15,2029-01-15,2026-12-07,2,30/360,0,101.20,101.50,101.00"
   ].join("\n");
-
-  const r = await fetch("/api/v1/portfolio/ingest-csv", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ csv_text: sampleCsv })
-  });
-  const d = await r.json();
-  byId("blotterStatus").innerHTML =
-    `Priced: <strong>${d.priced_count}</strong> &middot; Rejected: <strong>${d.rejected_count}</strong> (${d.rejected.map((x) => x.bond_id + ": " + x.reason).join(", ")}) &middot; Digest: <code>${d.sha256_digest.slice(0, 16)}...</code>`;
+  const d = await fetch("/api/v1/portfolio/ingest-csv", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ csv_text: sampleCsv }) }).then((r) => r.json());
+  byId("blotterStatus").innerHTML = `Priced: <strong>${d.priced_count}</strong> &middot; Rejected: <strong>${d.rejected_count}</strong> (${d.rejected.map((x) => x.bond_id + ": " + x.reason).join(", ")}) &middot; Digest: <code>${d.sha256_digest.slice(0, 16)}...</code>`;
   byId("blotterBody").innerHTML = d.results.map((x) => `
     <tr>
       <td class="mono"><strong>${x.bond_id}</strong></td>
@@ -346,9 +410,9 @@ function switchTab(tabName) {
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
-  document.querySelectorAll(".preset-pill").forEach((btn) => {
-    btn.addEventListener("click", () => applyPreset(btn.dataset.preset));
-  });
+  byId("solveModePrice").addEventListener("click", () => setSolveMode("price"));
+  byId("solveModeYield").addEventListener("click", () => setSolveMode("yield"));
+  document.querySelectorAll(".preset-pill").forEach((btn) => btn.addEventListener("click", () => applyPreset(btn.dataset.preset)));
   document.querySelectorAll("#bondForm input, #bondForm select").forEach((el) => {
     el.addEventListener("input", markStale);
     el.addEventListener("change", markStale);
@@ -360,15 +424,18 @@ window.addEventListener("DOMContentLoaded", async () => {
     byId("frequency").value = "0";
     await runValuation();
   });
+  byId("btnCopyJson").addEventListener("click", async () => {
+    await navigator.clipboard.writeText(JSON.stringify(buildPayload(), null, 2));
+    byId("btnCopyJson").textContent = "Copied JSON!";
+    setTimeout(() => { byId("btnCopyJson").textContent = "Copy API JSON"; }, 1400);
+  });
   byId("btnRunAuction").addEventListener("click", runAuction);
   byId("btnRunBlotter").addEventListener("click", runSampleBlotter);
   byId("btnExportCsv").addEventListener("click", downloadScheduleCsv);
   byId("shockSlider").addEventListener("input", updateShock);
-  byId("issue_size").addEventListener("input", updateDemandReadout);
   byId("settleSlider").addEventListener("input", updateSettlementScrub);
-  document.querySelectorAll(".tab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
-  });
+  byId("issue_size").addEventListener("input", updateDemandReadout);
+  document.querySelectorAll(".tab-btn").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
   byId("btnThemeToggle").addEventListener("click", () => {
     const isDark = document.documentElement.classList.toggle("dark");
     byId("btnThemeToggle").textContent = isDark ? "Editorial Light" : "Dark Desk";
@@ -379,15 +446,11 @@ window.addEventListener("DOMContentLoaded", async () => {
   await runSampleBlotter();
 
   const view = new URLSearchParams(window.location.search).get("view");
-  if (view === "risk") {
-    byId("riskSection").scrollIntoView({ behavior: "instant" });
-  } else if (view === "blotter") {
-    byId("blotterSection").scrollIntoView({ behavior: "instant" });
-  } else if (view === "callable") {
-    applyPreset("callable");
-  } else if (view === "gsec") {
-    applyPreset("gsec");
-  } else if (view === "error") {
+  if (view === "risk") byId("riskSection").scrollIntoView({ behavior: "instant" });
+  else if (view === "blotter") byId("blotterSection").scrollIntoView({ behavior: "instant" });
+  else if (view === "callable") applyPreset("callable");
+  else if (view === "gsec") applyPreset("gsec");
+  else if (view === "error") {
     byId("face_value").value = "-100";
     byId("coupon_rate").value = "-0.05";
     byId("frequency").value = "0";
