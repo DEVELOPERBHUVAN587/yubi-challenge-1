@@ -1,45 +1,76 @@
-﻿<!DOCTYPE html>
+﻿<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Yubi Wealth | Institutional Fixed-Income Pricing &amp; Risk Workstation</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Yubi Fixed-Income Workstation</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <header>
-    <div>
-      <h1>Yubi Wealth &mdash; High-Precision Bond Pricing, Curve &amp; Liquidity Workstation</h1>
-      <div class="subtitle">Deterministic 28-Digit Decimal Schedule Engine &bull; Safeguarded LLVM CSR JIT Kernels &bull; SEBI / RBI / ISDA Conventions</div>
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand-mark">Y</div>
+      <div>
+        <div class="brand-title">Yubi Fixed-Income Workstation</div>
+        <div class="brand-sub">28-Digit Decimal Schedule &middot; CSR LLVM JIT &middot; SEBI / RBI / ISDA Engine</div>
+      </div>
     </div>
-    <div class="badges">
-      <span class="badge green">QuantLib Parity &lt; 10&sup-12</span>
-      <span class="badge">379k+ Bonds/sec Parallel JIT</span>
-      <span class="badge">KRD &bull; YTW &bull; Carry/Roll</span>
+    <div class="topbar-right">
+      <span class="status-chip"><span class="dot-live"></span>QuantLib Parity &lt; 10<sup>&minus;12</sup></span>
+      <span class="status-chip mono">379,126 bonds/s</span>
+      <button type="button" id="btnThemeToggle" class="btn-ghost">Dark Desk</button>
     </div>
   </header>
 
-  <div class="grid">
-    <div>
-      <div class="card">
-        <h2>Term Sheet &amp; Market Presets</h2>
-        <div class="presets">
-          <button type="button" onclick="applyPreset('sebi')">SEBI Corp (T-15)</button>
-          <button type="button" onclick="applyPreset('callable')">Callable NCD (YTW)</button>
-          <button type="button" onclick="applyPreset('gsec')">RBI G-Sec (30E/360)</button>
-          <button type="button" onclick="applyPreset('ust')">US Treasury</button>
-          <button type="button" onclick="applyPreset('zcb')">Indian T-Bill</button>
+  <main class="shell">
+    <aside class="inspector">
+      <div class="card inspector-card">
+        <div class="section-head">
+          <h2>Term Sheet</h2>
+          <span class="badge-neutral" id="activeConvBadge">ACT/ACT-SEBI</span>
         </div>
-        <div id="staleBanner" class="stale-banner">Inputs modified &mdash; click Calculate Valuation to refresh.</div>
-        <form id="bondForm" oninput="markStale()">
-          <div class="field"><label>Bond ID / ISIN</label><input id="bond_id" value="INE001A07011" /></div>
-          <div class="field"><label>Face Value</label><input id="face_value" type="number" step="any" value="100" /></div>
-          <div class="field"><label>Coupon Rate (decimal)</label><input id="coupon_rate" type="number" step="0.0001" value="0.0785" /></div>
-          <div class="field"><label>Issue Date</label><input id="issue_date" type="date" value="2024-01-15" /></div>
-          <div class="field"><label>Maturity Date</label><input id="maturity_date" type="date" value="2031-01-15" /></div>
-          <div class="field"><label>Settlement Date</label><input id="settlement_date" type="date" value="2026-12-07" /></div>
+
+        <div class="preset-group" id="presetGroup">
+          <button type="button" class="preset-pill active" data-preset="sebi">SEBI NCD (T-15)</button>
+          <button type="button" class="preset-pill" data-preset="callable">Callable (YTW)</button>
+          <button type="button" class="preset-pill" data-preset="gsec">RBI G-Sec</button>
+          <button type="button" class="preset-pill" data-preset="ust">US Treasury</button>
+          <button type="button" class="preset-pill" data-preset="zcb">364D T-Bill</button>
+        </div>
+
+        <div id="staleBanner" class="banner-warn">Inputs edited &mdash; click <strong>Calculate Valuation</strong> to refresh.</div>
+        <div id="errorBanner" class="banner-err"></div>
+
+        <form id="bondForm" class="form-grid" onsubmit="return false;">
+          <div class="field span-2">
+            <label for="bond_id">ISIN / Instrument ID</label>
+            <input id="bond_id" type="text" value="INE001A07011" />
+          </div>
           <div class="field">
-            <label>Frequency</label>
+            <label for="face_value">Face Value (&#8377;)</label>
+            <input id="face_value" type="number" step="any" value="100" />
+          </div>
+          <div class="field">
+            <label for="coupon_rate">Coupon Rate</label>
+            <input id="coupon_rate" type="number" step="any" value="0.0785" />
+          </div>
+          <div class="field">
+            <label for="issue_date">Issue Date</label>
+            <input id="issue_date" type="date" value="2024-01-15" />
+          </div>
+          <div class="field">
+            <label for="maturity_date">Maturity Date</label>
+            <input id="maturity_date" type="date" value="2031-01-15" />
+          </div>
+          <div class="field">
+            <label for="settlement_date">Settlement Date</label>
+            <input id="settlement_date" type="date" value="2026-12-07" />
+          </div>
+          <div class="field">
+            <label for="frequency">Coupon Freq.</label>
             <select id="frequency">
               <option value="2" selected>2 (Semi-Annual)</option>
               <option value="1">1 (Annual)</option>
@@ -49,143 +80,237 @@
             </select>
           </div>
           <div class="field">
-            <label>Day Count</label>
+            <label for="day_count">Day Count</label>
             <select id="day_count">
               <option value="ACT/ACT-SEBI" selected>ACT/ACT-SEBI</option>
-              <option value="30/360">30/360 US</option>
               <option value="30E/360">30E/360 (RBI)</option>
+              <option value="30/360">30/360 US</option>
               <option value="ACT/365F">ACT/365F</option>
               <option value="ACT/360">ACT/360</option>
               <option value="ACT/ACT">ACT/ACT ICMA</option>
             </select>
           </div>
           <div class="field">
-            <label>Business Day Rule</label>
+            <label for="bdc">Business Day Rule</label>
             <select id="bdc">
-              <option value="MODIFIED_FOLLOWING" selected>MODIFIED_FOLLOWING</option>
-              <option value="FOLLOWING">FOLLOWING</option>
-              <option value="PRECEDING">PRECEDING</option>
-              <option value="UNADJUSTED">UNADJUSTED</option>
+              <option value="MODIFIED_FOLLOWING" selected>Mod. Following</option>
+              <option value="FOLLOWING">Following</option>
+              <option value="PRECEDING">Preceding (SEBI)</option>
+              <option value="UNADJUSTED">Unadjusted</option>
             </select>
           </div>
-          <div class="field"><label>Credit Spread (decimal)</label><input id="credit_spread" type="number" step="0.0001" value="0.0045" /></div>
-          <div class="field"><label>Ex-Interest Shut Days</label><input id="ex_interest_days" type="number" value="15" /></div>
-          <div class="field"><label>Call Date (opt. YTW)</label><input id="call_date" type="date" placeholder="Optional call date" /></div>
-          <div class="field"><label>Market Clean Price (opt.)</label><input id="market_clean_price" type="number" step="0.0001" placeholder="Blank = price from curve" /></div>
-          <div class="field"><label>Demand Elasticity (&eta;)</label><input id="demand_elasticity_param" type="number" step="0.05" value="1.85" /></div>
-          <button type="button" class="btn-primary" onclick="runValuation()">Calculate Valuation &amp; Risk</button>
+          <div class="field">
+            <label for="credit_spread">Z-Spread (dec.)</label>
+            <input id="credit_spread" type="number" step="any" value="0.0045" />
+          </div>
+          <div class="field">
+            <label for="ex_interest_days">Record Shut Days</label>
+            <input id="ex_interest_days" type="number" step="1" value="15" />
+          </div>
+          <div class="field">
+            <label for="call_date">Call Date (YTW)</label>
+            <input id="call_date" type="date" value="" />
+          </div>
+          <div class="field">
+            <label for="market_clean_price">Clean Px (opt.)</label>
+            <input id="market_clean_price" type="number" step="any" placeholder="Auto from curve" />
+          </div>
+          <div class="field span-2">
+            <label for="demand_elasticity_param">Demand Elasticity (&eta;)</label>
+            <input id="demand_elasticity_param" type="number" step="any" value="1.067" />
+          </div>
         </form>
-      </div>
 
-      <div class="card" id="auctionSection">
-        <h2>Primary Issuance / EBP Order Book</h2>
-        <div class="field"><label>Issue Size</label><input id="issue_size" type="number" value="5000" /></div>
-        <textarea id="bids_json">[{"price": 100.60, "quantity": 1200}, {"price": 100.35, "quantity": 1800}, {"price": 100.10, "quantity": 2500}, {"price": 99.85, "quantity": 3000}]</textarea>
-        <button type="button" class="btn-primary" onclick="runAuction()">Clear Order Book &amp; Fit OLS Demand</button>
-        <div id="auctionOut" style="margin-top:8px;font-size:0.76rem;color:var(--muted);line-height:1.45;"></div>
-      </div>
-    </div>
-
-    <div>
-      <div class="kpis">
-        <div class="kpi"><div class="lbl">Clean / Dirty Price</div><div class="val" id="k_clean">-</div><div class="sub" id="k_dirty_sub">Dirty: -</div></div>
-        <div class="kpi"><div class="lbl">Accrued Interest</div><div class="val" id="k_acc">-</div><div class="sub" id="k_mode_sub">Standard Accrual</div></div>
-        <div class="kpi"><div class="lbl">YTM / Yield-to-Worst</div><div class="val" id="k_ytm">-</div><div class="sub" id="k_ytw_sub">YTW: -</div></div>
-        <div class="kpi"><div class="lbl">Z-Spread / G-Spread</div><div class="val" id="k_z">-</div><div class="sub" id="k_g_sub">G-Spread: -</div></div>
-        <div class="kpi"><div class="lbl">Mod. Dur / Convexity</div><div class="val" id="k_modd">-</div><div class="sub" id="k_dv01_sub">DV01: -</div></div>
-      </div>
-
-      <div class="two-col">
-        <div class="card">
-          <h2>Price &ndash; Yield Convexity Curve (&plusmn;300 bps)</h2>
-          <svg id="pyChart" viewBox="0 0 430 205"></svg>
-        </div>
-        <div class="card">
-          <h2>Spot Zero vs. Implied Forward Curve</h2>
-          <svg id="curveChart" viewBox="0 0 430 205"></svg>
+        <div class="inspector-actions">
+          <button type="button" id="btnCalculate" class="btn-primary">Calculate Valuation &amp; Risk</button>
+          <button type="button" id="btnTestError" class="btn-outline" title="Trigger multi-error HTTP 422 validation">Test 422 Validation</button>
         </div>
       </div>
+    </aside>
 
-      <div class="two-col" id="riskSection">
-        <div class="card">
-          <h2>Key-Rate Duration (KRD) Sensitivity Profile</h2>
-          <svg id="krdChart" viewBox="0 0 430 205"></svg>
+    <section class="workspace">
+      <div class="kpi-grid">
+        <div class="card kpi">
+          <div class="kpi-label">Clean Price</div>
+          <div class="kpi-value mono" id="k_clean">&mdash;</div>
+          <div class="kpi-meta mono" id="k_dirty_sub">Dirty: &mdash;</div>
         </div>
-        <div class="card">
-          <h2>90-Day Horizon Carry &amp; Curve Roll-Down</h2>
-          <div class="metrics-row" style="margin-bottom:10px;">
-            <div><span style="color:var(--muted)">Coupon Income</span><br/><strong id="c_cpn">-</strong></div>
-            <div><span style="color:var(--muted)">Pull-to-Par Carry</span><br/><strong id="c_ptp">-</strong></div>
-            <div><span style="color:var(--muted)">Curve Roll-Down</span><br/><strong id="c_roll">-</strong></div>
-          </div>
-          <div class="metrics-row">
-            <div><span style="color:var(--muted)">Total 90D P&amp;L</span><br/><strong id="c_tot">-</strong></div>
-            <div><span style="color:var(--muted)">Ann. Carry+Roll</span><br/><strong id="c_bps">-</strong></div>
-            <div><span style="color:var(--muted)">Arc Elasticity</span><br/><strong id="c_elas">-</strong></div>
-          </div>
+        <div class="card kpi">
+          <div class="kpi-label">Accrued Interest</div>
+          <div class="kpi-value mono" id="k_acc">&mdash;</div>
+          <div class="kpi-meta" id="k_mode_sub">Cum-Interest</div>
+        </div>
+        <div class="card kpi">
+          <div class="kpi-label">Yield to Maturity</div>
+          <div class="kpi-value mono" id="k_ytm">&mdash;</div>
+          <div class="kpi-meta mono" id="k_ytw_sub">YTW: &mdash;</div>
+        </div>
+        <div class="card kpi">
+          <div class="kpi-label">Z-Spread</div>
+          <div class="kpi-value mono" id="k_z">&mdash;</div>
+          <div class="kpi-meta mono" id="k_g_sub">G-Spread: &mdash;</div>
+        </div>
+        <div class="card kpi">
+          <div class="kpi-label">Mod. Duration / Conv.</div>
+          <div class="kpi-value mono" id="k_modd">&mdash;</div>
+          <div class="kpi-meta mono" id="k_dv01_sub">DV01: &mdash;</div>
         </div>
       </div>
 
-      <div class="two-col">
+      <div class="grid-2">
         <div class="card">
-          <h2>Parallel Yield Shock: Duration vs. Convexity</h2>
-          <div class="slider-row">
-            <span style="font-size:0.75rem;">-250 bps</span>
-            <input id="shockSlider" type="range" min="-250" max="250" step="5" value="50" oninput="updateShock()" />
-            <span style="font-size:0.75rem;">+250 bps</span>
+          <div class="section-head">
+            <h3>Price&ndash;Yield Convexity Curve (&plusmn;300 bps)</h3>
+            <span class="meta-note mono" id="pyRangeNote">Clean Price vs. YTM</span>
           </div>
-          <div style="font-size:0.8rem;margin-bottom:8px;">Parallel Shift: <strong id="shockLabel">+50 bps</strong></div>
-          <div class="metrics-row">
-            <div><span style="color:var(--muted)">1st-Order Duration</span><br/><strong id="s_dur">-</strong></div>
-            <div><span style="color:var(--muted)">2nd-Order Convexity</span><br/><strong id="s_conv">-</strong></div>
-            <div><span style="color:var(--muted)">Taylor Total &Delta;P</span><br/><strong id="s_tot">-</strong></div>
-          </div>
+          <svg id="pyChart" viewBox="0 0 480 215" class="chart-svg"></svg>
         </div>
         <div class="card">
-          <h2>Settlement Scrub: Accrued &amp; T-15 Ex-Interest</h2>
-          <div class="slider-row">
-            <span style="font-size:0.75rem;">Issue</span>
-            <input id="settleSlider" type="range" min="1" max="98" step="1" value="40" onchange="updateSettlementScrub()" />
-            <span style="font-size:0.75rem;">Maturity</span>
+          <div class="section-head">
+            <h3>Spot Zero vs. Implied Forward Curve</h3>
+            <span class="meta-note mono" id="curveRangeNote">Continuous Compounding</span>
           </div>
-          <div style="font-size:0.8rem;margin-bottom:8px;">Simulated Settlement: <strong id="simDateLabel">2026-12-07</strong></div>
-          <div class="metrics-row">
-            <div><span style="color:var(--muted)">Clean Price</span><br/><strong id="sim_clean">-</strong></div>
-            <div><span style="color:var(--muted)">Accrued Interest</span><br/><strong id="sim_acc">-</strong></div>
-            <div><span style="color:var(--muted)">Dirty Price</span><br/><strong id="sim_dirty">-</strong></div>
+          <svg id="curveChart" viewBox="0 0 480 215" class="chart-svg"></svg>
+        </div>
+      </div>
+
+      <div class="grid-2" id="riskSection">
+        <div class="card">
+          <div class="section-head">
+            <h3>Key-Rate Duration (KRD) Profile</h3>
+            <span class="meta-note">Partial Tenor Sensitivity</span>
+          </div>
+          <svg id="krdChart" viewBox="0 0 480 215" class="chart-svg"></svg>
+        </div>
+        <div class="card">
+          <div class="section-head">
+            <h3>90-Day Horizon Carry &amp; Curve Roll-Down</h3>
+            <span class="meta-note" id="c_bps_badge">Annualized Carry+Roll</span>
+          </div>
+          <div class="carry-grid">
+            <div class="metric-tile"><span>Coupon Income</span><strong class="mono pos" id="c_cpn">&mdash;</strong></div>
+            <div class="metric-tile"><span>Pull-to-Par Carry</span><strong class="mono" id="c_ptp">&mdash;</strong></div>
+            <div class="metric-tile"><span>Curve Roll-Down</span><strong class="mono" id="c_roll">&mdash;</strong></div>
+            <div class="metric-tile"><span>Total 90D P&amp;L</span><strong class="mono" id="c_tot">&mdash;</strong></div>
+            <div class="metric-tile"><span>Ann. Carry + Roll</span><strong class="mono" id="c_bps">&mdash;</strong></div>
+            <div class="metric-tile"><span>Arc Price Elasticity</span><strong class="mono" id="c_elas">&mdash;</strong></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="section-head">
+            <h3>Parallel Rate-Shock Attribution</h3>
+            <span class="badge-cobalt mono" id="shockLabel">+0 bps</span>
+          </div>
+          <div class="slider-wrap">
+            <div class="slider-ends mono"><span>&minus;250 bps</span><span>0 bps</span><span>+250 bps</span></div>
+            <input id="shockSlider" type="range" min="-250" max="250" step="5" value="0" />
+          </div>
+          <div class="triple-strip">
+            <div class="metric-tile"><span>1st-Order Duration</span><strong class="mono" id="s_dur">0.0000</strong></div>
+            <div class="metric-tile"><span>2nd-Order Convexity</span><strong class="mono pos" id="s_conv">+0.0000</strong></div>
+            <div class="metric-tile"><span>Taylor Total &Delta;P</span><strong class="mono" id="s_tot">0.0000</strong></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-head">
+            <h3>Settlement Time-Travel (Accrual &amp; Pull-to-Par)</h3>
+            <span class="badge-cobalt mono" id="simDateLabel">2026-12-07</span>
+          </div>
+          <div class="slider-wrap">
+            <div class="slider-ends mono"><span>Issue Date</span><span>Mid-Life</span><span>Maturity</span></div>
+            <input id="settleSlider" type="range" min="1" max="98" step="1" value="42" />
+          </div>
+          <div class="triple-strip">
+            <div class="metric-tile"><span>Clean Price</span><strong class="mono" id="sim_clean">&mdash;</strong></div>
+            <div class="metric-tile"><span>Accrued Interest</span><strong class="mono" id="sim_acc">&mdash;</strong></div>
+            <div class="metric-tile"><span>Dirty Price</span><strong class="mono" id="sim_dirty">&mdash;</strong></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-head">
+          <div>
+            <h3>Primary Issuance Book-Building &amp; Demand Elasticity Studio</h3>
+            <p class="sub-copy">Log-log OLS demand calibration (95% Student-t CI) and discrete Dutch auction cut-off clearing.</p>
+          </div>
+          <div class="inline-controls">
+            <label class="inline-label" for="issue_size">Target Size</label>
+            <input id="issue_size" type="number" value="5000" class="input-sm mono" />
+            <button type="button" id="btnRunAuction" class="btn-primary">Clear Book &amp; Fit OLS</button>
+          </div>
+        </div>
+        <div class="auction-layout">
+          <div>
+            <label class="field-lbl" for="bids_json">Order Book Bids (JSON Price / Quantity)</label>
+            <textarea id="bids_json" rows="3" class="mono">[{"price": 100.60, "quantity": 1200}, {"price": 100.35, "quantity": 1800}, {"price": 100.10, "quantity": 2500}, {"price": 99.85, "quantity": 3000}]</textarea>
+          </div>
+          <div class="auction-metrics" id="auctionOut">
+            <div class="metric-tile"><span>Dutch Cut-Off Price</span><strong class="mono" id="a_px">&mdash;</strong></div>
+            <div class="metric-tile"><span>Bid-to-Cover / Fill</span><strong class="mono" id="a_btc">&mdash;</strong></div>
+            <div class="metric-tile"><span>OLS Elasticity (b)</span><strong class="mono" id="a_elas">&mdash;</strong></div>
+            <div class="metric-tile"><span>95% CI &amp; Fit (R&sup2;)</span><strong class="mono" id="a_ci">&mdash;</strong></div>
           </div>
         </div>
       </div>
 
       <div class="card" id="blotterSection">
-        <h2>
-          <span>Multi-Bond Desk Blotter &amp; Peer Z-Spread Imputation</span>
-          <div>
-            <button type="button" class="btn-sm" onclick="runSampleBlotter()">Run Sample SEBI / RBI / Unquoted Blotter</button>
-            <button type="button" class="btn-sm" onclick="downloadScheduleCsv()">Export Cash Flows CSV</button>
+        <div class="section-head">
+          <div class="tab-bar">
+            <button type="button" class="tab-btn active" data-tab="blotter">Multi-Bond Desk Blotter &amp; Peer Z-Spread</button>
+            <button type="button" class="tab-btn" data-tab="schedule">Cash-Flow Schedule (28-Digit Decimal)</button>
           </div>
-        </h2>
-        <div id="blotterStatus" style="font-size:0.74rem;color:var(--muted);margin-bottom:8px;"></div>
-        <div style="max-height:190px;overflow-y:auto;margin-bottom:12px;">
-          <table>
-            <thead>
-              <tr><th>ISIN / Bond ID</th><th>Pricing Source</th><th>Clean Px</th><th>Accrued</th><th>YTM</th><th>Z-Spread</th><th>Mod. Dur</th><th>DV01</th></tr>
-            </thead>
-            <tbody id="blotterBody"></tbody>
-          </table>
+          <div class="inline-controls">
+            <button type="button" id="btnRunBlotter" class="btn-outline">Run Sample Desk Blotter</button>
+            <button type="button" id="btnExportCsv" class="btn-outline">Export Schedule CSV</button>
+          </div>
         </div>
-        <h2 style="margin-top:8px;"><span>Scheduled Future Cash Flows (Active Instrument)</span></h2>
-        <div style="max-height:185px;overflow-y:auto;">
-          <table>
-            <thead>
-              <tr><th>Accrual Period</th><th>Pay Date</th><th>Year Frac</th><th>Coupon</th><th>Principal</th><th>Total CF</th></tr>
-            </thead>
-            <tbody id="schedBody"></tbody>
-          </table>
+
+        <div id="tab-blotter" class="tab-pane active">
+          <div class="blotter-summary mono" id="blotterStatus">Loading sample institutional blotter...</div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ISIN / Bond ID</th>
+                  <th>Pricing Source</th>
+                  <th class="num">Clean Px</th>
+                  <th class="num">Accrued</th>
+                  <th class="num">YTM</th>
+                  <th class="num">Z-Spread</th>
+                  <th class="num">Mod. Dur</th>
+                  <th class="num">DV01</th>
+                </tr>
+              </thead>
+              <tbody id="blotterBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="tab-schedule" class="tab-pane">
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Accrual Period</th>
+                  <th>Payment Date</th>
+                  <th class="num">Year Fraction</th>
+                  <th class="num">Coupon (&#8377;)</th>
+                  <th class="num">Principal (&#8377;)</th>
+                  <th class="num">Total Cash Flow (&#8377;)</th>
+                </tr>
+              </thead>
+              <tbody id="schedBody"></tbody>
+            </table>
+          </div>
         </div>
       </div>
-    </div>
-  </div>
+    </section>
+  </main>
 
   <script src="/static/app.js"></script>
 </body>

@@ -26,7 +26,7 @@ from src.models import (
     YieldCurve,
 )
 from src.pricer import BondPricingEngine
-from src.schedule import adjust_business_day, generate_cash_flow_schedule, load_holiday_calendar
+from src.schedule import adjust_business_day, generate_cash_flow_schedule, build_indian_banking_holidays, load_holiday_calendar
 
 __all__ = [
     "AuctionClearingReport",
@@ -49,6 +49,7 @@ __all__ = [
     "bootstrap_spot_curve_from_par_yields",
     "discount_factor",
     "generate_cash_flow_schedule",
-    "load_holiday_calendar",
+    "build_indian_banking_holidays, load_holiday_calendar",
     "year_fraction",
 ]
+

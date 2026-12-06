@@ -266,3 +266,31 @@ def load_holiday_calendar(csv_path: str) -> frozenset[date]:
             if raw_dt:
                 holidays.add(date.fromisoformat(raw_dt[:10]))
     return frozenset(holidays)
+
+
+def is_indian_banking_weekend(d: date) -> bool:
+    """Return True if date is a Sunday or a 2nd/4th Saturday under RBI clearing rules."""
+    wd = d.weekday()
+    if wd == 6:
+        return True
+    if wd == 5 and ((8 <= d.day <= 14) or (22 <= d.day <= 28)):
+        return True
+    return False
+
+
+def build_indian_banking_holidays(
+    years: list[int] | tuple[int, ...] | range,
+    csv_path: str | None = None,
+) -> frozenset[date]:
+    """Merge gazetted RBI/NSE CSV holidays with Sundays and 2nd/4th Saturdays."""
+    from datetime import timedelta
+
+    cal: set[date] = set(load_holiday_calendar(csv_path)) if csv_path else set()
+    for yr in years:
+        cur = date(int(yr), 1, 1)
+        end = date(int(yr), 12, 31)
+        while cur <= end:
+            if is_indian_banking_weekend(cur):
+                cal.add(cur)
+            cur += timedelta(days=1)
+    return frozenset(cal)

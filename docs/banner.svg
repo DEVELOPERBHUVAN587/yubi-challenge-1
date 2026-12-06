@@ -1,0 +1,43 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 260" width="1200" height="260">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#060b16"/>
+      <stop offset="55%" stop-color="#0d192f"/>
+      <stop offset="100%" stop-color="#091e2c"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
+      <path d="M 36 0 L 0 0 0 36" fill="none" stroke="#1e293b" stroke-width="0.8" opacity="0.55"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="260" rx="14" fill="url(#bg)"/>
+  <rect width="1200" height="260" rx="14" fill="url(#grid)"/>
+  <!-- Decorative Yield & Convexity Curve -->
+  <path d="M 740 205 Q 880 110, 1140 72" fill="none" stroke="#38bdf8" stroke-width="3" opacity="0.85"/>
+  <path d="M 740 218 Q 900 155, 1140 118" fill="none" stroke="#10b981" stroke-width="2.2" stroke-dasharray="6,5" opacity="0.75"/>
+  <circle cx="895" cy="129" r="6" fill="#10b981"/>
+  <circle cx="895" cy="129" r="12" fill="none" stroke="#10b981" stroke-width="1.5" opacity="0.5"/>
+  <!-- Top Pill -->
+  <rect x="48" y="34" width="340" height="26" rx="13" fill="rgba(56,189,248,0.12)" stroke="rgba(56,189,248,0.35)"/>
+  <text x="64" y="51" fill="#38bdf8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12" font-weight="600" letter-spacing="0.8">YUBI ENGINEERING CAMPUS CHALLENGE &bull; PROBLEM 1</text>
+  <!-- Title -->
+  <text x="48" y="108" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="40" font-weight="800" letter-spacing="-0.6">Yubi Fixed-Income Pricing Engine</text>
+  <text x="48" y="142" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="16.5">28-Digit Decimal Schedule Accounting &bull; Safeguarded LLVM CSR JIT Kernels &bull; SEBI / RBI / ISDA Workstation</text>
+  <!-- Metric Pills -->
+  <rect x="48" y="176" width="215" height="44" rx="8" fill="#0f172a" stroke="#1e293b"/>
+  <text x="64" y="194" fill="#64748b" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="10.5" font-weight="700">PARALLEL CSR THROUGHPUT</text>
+  <text x="64" y="211" fill="#10b981" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14" font-weight="700">379,126 bonds / sec</text>
+
+  <rect x="278" y="176" width="205" height="44" rx="8" fill="#0f172a" stroke="#1e293b"/>
+  <text x="294" y="194" fill="#64748b" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="10.5" font-weight="700">QUANTLIB DIFFERENTIAL</text>
+  <text x="294" y="211" fill="#38bdf8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14" font-weight="700">&lt; 10&#x207B;&#xB9;&#xB2; Exact Parity</text>
+
+  <rect x="498" y="176" width="225" height="44" rx="8" fill="#0f172a" stroke="#1e293b"/>
+  <text x="514" y="194" fill="#64748b" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="10.5" font-weight="700">REGULATORY &amp; RISK SUITE</text>
+  <text x="514" y="211" fill="#e2e8f0" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14" font-weight="700">SEBI T-15 &bull; KRD &bull; YTW &bull; Carry</text>
+  <rect x="48" y="246" width="1104" height="3" rx="1.5" fill="url(#accent)"/>
+</svg>

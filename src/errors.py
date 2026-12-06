@@ -4,6 +4,10 @@
 class BondEngineError(ValueError):
     """Base domain exception for deterministic fixed-income engine errors."""
 
+    def __init__(self, message: str, errors: tuple[str, ...] = ()) -> None:
+        super().__init__(message)
+        self.errors: tuple[str, ...] = errors or (message,)
+
 
 class InvalidTermSheetError(BondEngineError):
     """Raised when bond term-sheet dates, coupons, or conventions are invalid."""

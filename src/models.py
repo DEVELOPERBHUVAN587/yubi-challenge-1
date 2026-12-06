@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
+from src.errors import InvalidTermSheetError
 
 
 class DayCountConvention(str, Enum):
@@ -69,18 +70,23 @@ class BondTermSheet:
     call_schedule: tuple[tuple[date, float], ...] = ()
 
     def __post_init__(self) -> None:
+        errs: list[str] = []
         if self.face_value <= 0.0:
-            raise ValueError("face_value must be positive.")
-        if self.issue_date >= self.maturity_date:
-            raise ValueError("issue_date must precede maturity_date.")
-        if not (self.issue_date <= self.settlement_date < self.maturity_date):
-            raise ValueError("settlement_date must satisfy issue_date <= settlement_date < maturity_date.")
+            errs.append("face_value must be positive.")
+        if self.coupon_rate < 0.0:
+            errs.append("coupon_rate cannot be negative.")
+        if self.maturity_date <= self.issue_date:
+            errs.append("maturity_date must be strictly after issue_date.")
+        if self.settlement_date < self.issue_date or self.settlement_date >= self.maturity_date:
+            errs.append("settlement_date must lie in [issue_date, maturity_date).")
         if self.frequency not in (0, 1, 2, 4, 12):
-            raise ValueError("frequency must be one of {0, 1, 2, 4, 12}.")
-        if self.demand_elasticity_param < 0.0:
-            raise ValueError("demand_elasticity_param must be non-negative.")
+            errs.append("frequency must be one of {0, 1, 2, 4, 12}.")
+        if self.frequency == 0 and self.coupon_rate != 0.0:
+            errs.append("Zero-coupon bonds (frequency=0) must have coupon_rate=0.")
         if self.ex_interest_days < 0:
-            raise ValueError("ex_interest_days must be non-negative.")
+            errs.append("ex_interest_days cannot be negative.")
+        if errs:
+            raise InvalidTermSheetError("; ".join(errs), errors=tuple(errs))
 
 
 @dataclass(frozen=True)
@@ -169,3 +175,4 @@ class CarryRollDownReport:
     roll_down_pnl: float
     total_expected_pnl: float
     annualized_carry_and_roll_bps: float
+

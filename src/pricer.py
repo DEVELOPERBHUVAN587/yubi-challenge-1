@@ -444,3 +444,27 @@ class BondPricingEngine:
             annualized_carry_and_roll_bps=_clean_zero(ann_bps),
         )
 
+
+
+    def optimize_offering_price(
+        self,
+        bids: Sequence[DemandBid],
+        min_price: float,
+        max_price: float,
+        modified_duration: float = 5.0,
+    ) -> dict[str, float]:
+        """Compute revenue-maximizing offering price in [min_price, max_price] and demand % move per 1bp yield."""
+        if max_price < min_price or min_price <= 0.0:
+            raise ValueError("Require 0 < min_price <= max_price.")
+        rep = self.calibrate_demand_curve(bids, min(b.quantity for b in bids))
+        b = rep.elasticity_b
+        opt_price = max_price if b >= -1.0 else min_price
+        opt_qty = math.exp(rep.intercept_a + b * math.log(opt_price))
+        demand_pct_per_bp = -b * modified_duration * 1e-4 * 100.0
+        return {
+            "elasticity_b": b,
+            "optimal_offering_price": opt_price,
+            "expected_demand_at_optimal": opt_qty,
+            "max_expected_proceeds": opt_price * opt_qty,
+            "demand_pct_change_per_bp_yield": demand_pct_per_bp,
+        }

@@ -657,3 +657,48 @@ def test_carry_rolldown_g_spread_and_workstation_endpoints() -> None:
     csv_payload = "bond_id,rating,coupon_rate,issue_date,maturity_date,settlement_date,frequency,day_count,market_clean_price\nB1,AAA,0.075,2024-01-15,2031-01-15,2026-12-07,2,30/360,101.0\nB2,AAA,0.078,2024-01-15,2031-01-15,2026-12-07,2,30/360,\n"
     ing = client.post("/api/v1/portfolio/ingest-csv", json={"csv_text": csv_payload})
     assert ing.status_code == 200 and ing.json()["priced_count"] == 2
+
+
+def test_indian_banking_calendar_and_multi_error_validation() -> None:
+    from pathlib import Path
+    import pytest
+    from src.errors import InvalidTermSheetError
+    from src.schedule import build_indian_banking_holidays
+
+    csv_path = str(Path(__file__).resolve().parent.parent / "data" / "rbi_nse_holidays_2026_2027.csv")
+    hols = build_indian_banking_holidays([2026], csv_path=csv_path)
+    # 2026-01-10 is 2nd Saturday (holiday), 2026-01-17 is 3rd Saturday (working day), 2026-01-26 is Republic Day
+    assert date(2026, 1, 10) in hols
+    assert date(2026, 1, 17) not in hols
+    assert date(2026, 1, 26) in hols
+
+    with pytest.raises(InvalidTermSheetError) as exc_info:
+        BondTermSheet(
+            bond_id="MULTI-BAD",
+            face_value=-100.0,
+            coupon_rate=-0.05,
+            issue_date=date(2026, 1, 15),
+            maturity_date=date(2025, 1, 15),
+            settlement_date=date(2026, 1, 15),
+            frequency=3,
+        )
+    assert len(exc_info.value.errors) >= 4
+
+    client = TestClient(app)
+    resp = client.post("/api/v1/price", json={"face_value": -10, "coupon_rate": -0.02, "frequency": 3})
+    assert resp.status_code == 422
+    assert len(resp.json()["errors"]) >= 3
+
+
+def test_issuer_revenue_maximizing_price_optimization() -> None:
+    engine = BondPricingEngine()
+    bids = [
+        DemandBid(price=100.60, quantity=1200.0),
+        DemandBid(price=100.35, quantity=1800.0),
+        DemandBid(price=100.10, quantity=2500.0),
+        DemandBid(price=99.85, quantity=3000.0),
+    ]
+    opt = engine.optimize_offering_price(bids, min_price=99.80, max_price=100.65, modified_duration=4.2)
+    assert 99.80 <= opt["optimal_offering_price"] <= 100.65
+    assert opt["max_expected_proceeds"] > 0.0
+    assert opt["demand_pct_change_per_bp_yield"] > 0.0

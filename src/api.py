@@ -3,6 +3,8 @@
 from datetime import date
 from pathlib import Path
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
+from src.errors import InvalidTermSheetError
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -128,6 +130,10 @@ def price_bond_endpoint(req: BondRequest) -> dict[str, object]:
             "yield_elasticity_of_price": res.yield_elasticity_of_price,
             "demand_quantity": res.demand_quantity,
         }
+    except InvalidTermSheetError as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "errors": list(exc.errors)})
+    except InvalidTermSheetError as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "errors": list(exc.errors)})
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -158,6 +164,10 @@ def schedule_endpoint(req: BondRequest) -> dict[str, object]:
                 for cf in flows
             ],
         }
+    except InvalidTermSheetError as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "errors": list(exc.errors)})
+    except InvalidTermSheetError as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "errors": list(exc.errors)})
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -172,6 +182,10 @@ def krd_endpoint(req: BondRequest) -> dict[str, object]:
             "key_rate_durations": krds,
             "sum_krd": sum(krds.values()),
         }
+    except InvalidTermSheetError as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "errors": list(exc.errors)})
+    except InvalidTermSheetError as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "errors": list(exc.errors)})
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -192,6 +206,10 @@ def demand_clearing_endpoint(req: DemandClearingRequest) -> dict[str, float]:
             "clearing_price": report.clearing_price,
             "predicted_demand_at_par": report.predicted_demand_at_par,
         }
+    except InvalidTermSheetError as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "errors": list(exc.errors)})
+    except InvalidTermSheetError as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "errors": list(exc.errors)})
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -209,6 +227,10 @@ def auction_clear_endpoint(req: DemandClearingRequest) -> dict[str, float]:
             "marginal_allocation_ratio": report.marginal_allocation_ratio,
             "local_arc_elasticity": report.local_arc_elasticity,
         }
+    except InvalidTermSheetError as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "errors": list(exc.errors)})
+    except InvalidTermSheetError as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "errors": list(exc.errors)})
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -239,6 +261,10 @@ def bootstrap_curve_endpoint(req: ParBootstrapRequest) -> dict[str, object]:
             maturity_dates=req.maturity_dates,
         )
         return {"tenors": list(curve.tenors), "spot_rates": list(curve.spot_rates)}
+    except InvalidTermSheetError as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "errors": list(exc.errors)})
+    except InvalidTermSheetError as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "errors": list(exc.errors)})
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -265,6 +291,10 @@ def batch_price_endpoint(req: BatchPriceRequest) -> dict[str, object]:
                 for i, b in enumerate(items)
             ],
         }
+    except InvalidTermSheetError as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "errors": list(exc.errors)})
+    except InvalidTermSheetError as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "errors": list(exc.errors)})
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -312,6 +342,10 @@ def carry_rolldown_endpoint(req: CarryRequest) -> dict[str, object]:
             "total_expected_pnl": rep.total_expected_pnl,
             "annualized_carry_and_roll_bps": rep.annualized_carry_and_roll_bps,
         }
+    except InvalidTermSheetError as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "errors": list(exc.errors)})
+    except InvalidTermSheetError as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "errors": list(exc.errors)})
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -348,5 +382,10 @@ def portfolio_ingest_csv_endpoint(req: CsvIngestRequest) -> dict[str, object]:
                 for r in results
             ],
         }
+    except InvalidTermSheetError as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "errors": list(exc.errors)})
+    except InvalidTermSheetError as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "errors": list(exc.errors)})
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+

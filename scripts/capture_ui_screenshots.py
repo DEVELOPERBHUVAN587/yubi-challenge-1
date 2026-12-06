@@ -59,9 +59,12 @@ def main() -> int:
         return 0
 
     views = [
-        ("workstation_overview.png", f"http://127.0.0.1:{port}/?view=overview"),
-        ("risk_krd_and_carry.png", f"http://127.0.0.1:{port}/?view=risk"),
-        ("blotter_and_schedule.png", f"http://127.0.0.1:{port}/?view=blotter"),
+        ("01-workstation-dashboard.png", f"http://127.0.0.1:{port}/?view=overview"),
+        ("02-risk-krd-carry.png", f"http://127.0.0.1:{port}/?view=risk"),
+        ("03-blotter-schedule.png", f"http://127.0.0.1:{port}/?view=blotter"),
+        ("04-callable-ytw.png", f"http://127.0.0.1:{port}/?view=callable"),
+        ("05-rbi-gsec.png", f"http://127.0.0.1:{port}/?view=gsec"),
+        ("06-validation-error.png", f"http://127.0.0.1:{port}/?view=error"),
     ]
     for filename, url in views:
         out_path = SHOT_DIR / filename
@@ -71,7 +74,7 @@ def main() -> int:
             "--disable-gpu",
             "--hide-scrollbars",
             "--window-size=1440,980",
-            "--virtual-time-budget=4500",
+            "--virtual-time-budget=5000",
             f"--screenshot={out_path}",
             url,
         ]
