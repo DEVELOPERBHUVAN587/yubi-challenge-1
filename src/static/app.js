@@ -1,3 +1,16 @@
+
+function updateDemandReadout() {
+  if (!latestResult) return;
+  const eta = parseFloat(byId("demand_elasticity_param").value || "1.067");
+  const q0 = parseFloat(byId("issue_size").value || "5000");
+  const px = latestResult.clean_price;
+  const qProj = q0 * Math.pow(px / 100.0, -eta);
+  const pctPerBp = eta * latestResult.modified_duration * 0.01;
+  byId("c_elas").textContent = (-eta).toFixed(3);
+  byId("c_dem_q").textContent = qProj.toFixed(1) + " Cr";
+  byId("c_dem_bp").textContent = (pctPerBp >= 0 ? "+" : "") + pctPerBp.toFixed(4) + "%";
+}
+
 ﻿let latestResult = null;
 let latestFlows = [];
 
@@ -108,7 +121,7 @@ async function runValuation() {
     byId("c_roll").textContent = (carryData.roll_down_pnl >= 0 ? "+" : "") + carryData.roll_down_pnl.toFixed(4);
     byId("c_tot").textContent = (carryData.total_expected_pnl >= 0 ? "+" : "") + carryData.total_expected_pnl.toFixed(4);
     byId("c_bps").textContent = carryData.annualized_carry_and_roll_bps.toFixed(1) + " bps";
-    byId("c_elas").textContent = data.arc_price_elasticity_of_demand.toFixed(3);
+    updateDemandReadout();
 
     byId("simDateLabel").textContent = payload.settlement_date;
     byId("sim_clean").textContent = data.clean_price.toFixed(4);
@@ -351,6 +364,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   byId("btnRunBlotter").addEventListener("click", runSampleBlotter);
   byId("btnExportCsv").addEventListener("click", downloadScheduleCsv);
   byId("shockSlider").addEventListener("input", updateShock);
+  byId("issue_size").addEventListener("input", updateDemandReadout);
   byId("settleSlider").addEventListener("input", updateSettlementScrub);
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
