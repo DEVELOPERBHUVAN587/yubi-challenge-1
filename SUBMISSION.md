@@ -3,7 +3,8 @@
 **Problem Number & Title:** Problem 1 – High-Precision Bond Pricing, Risk Sensitivities & Primary Issuance Demand Engine\
 **Candidate Name:** Pentapati Leela Vishnu Bhuvan\
 **Institution & Roll Identifier:** VIT-AP University | 23BCE7518\
-**GitHub Link:** https://github.com/DEVELOPERBHUVAN587/yubi-challenge-1\
+**GitHub Link:** https://github.com/DEVELOPERBHUVAN587/yubi-challenge-23BCE7518\
+**Target Commit Hash:** 8813ddc036c81796e39ebd2cfae60ba00224e528
 $18813ddc036c81796e39ebd2cfae60ba00224e528
 
 ## 1. Problem Definition

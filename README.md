@@ -42,8 +42,8 @@ A deterministic bond pricing, risk sensitivity, and primary-issuance demand engi
 ## 🚀 Quick start
 
 ```bash
-git clone https://github.com/DEVELOPERBHUVAN587/yubi-challenge-1.git
-cd yubi-challenge-1
+git clone https://github.com/DEVELOPERBHUVAN587/yubi-challenge-23BCE7518.git
+cd yubi-challenge-23BCE7518
 docker build -t yubi-bond-engine .
 docker run --rm yubi-bond-engine                                                   # full 20,000-bond benchmark + CSV pipeline
 docker run --rm -p 8000:8000 yubi-bond-engine serve --host 0.0.0.0 --port 8000      # Workstation UI on http://localhost:8000
