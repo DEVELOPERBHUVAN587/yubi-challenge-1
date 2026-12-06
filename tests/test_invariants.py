@@ -493,7 +493,7 @@ def test_kaggle_and_nse_external_dataset_adapter(tmp_path) -> None:
     assert kaggle_row["bond_id"] == "037833AK6"
     assert kaggle_row["day_count"] == "30/360"
     assert kaggle_row["coupon_rate"] == "5.75"
-    assert kaggle_row["market_clean_price"] == "98.40"
+    assert float(kaggle_row["market_clean_price"]) == 98.4
 
     sample_csv = Path(__file__).resolve().parent.parent / "data" / "kaggle_fixedincome_sample.csv"
     with sample_csv.open("r", encoding="utf-8", newline="") as f:
@@ -502,3 +502,83 @@ def test_kaggle_and_nse_external_dataset_adapter(tmp_path) -> None:
     assert summary["input_rows"] == 15
     assert summary["priced_count"] == 15
     assert summary["rejected_count"] == 0
+
+
+def test_quantlib_differential_parity_when_available() -> None:
+    import pytest
+
+    ql = pytest.importorskip("QuantLib")
+    engine = BondPricingEngine()
+    settlement = date(2026, 9, 20)
+    ql.Settings.instance().evaluationDate = ql.Date(settlement.day, settlement.month, settlement.year)
+
+    bond = BondTermSheet(
+        bond_id="QL-PARITY-01",
+        face_value=100.0,
+        coupon_rate=0.075,
+        issue_date=date(2024, 1, 15),
+        maturity_date=date(2031, 1, 15),
+        settlement_date=settlement,
+        frequency=2,
+        day_count=DayCountConvention.THIRTY_360_US,
+        bdc=BusinessDayConvention.UNADJUSTED,
+    )
+    ytm = 0.082
+    ql_dc = ql.Thirty360(ql.Thirty360.BondBasis)
+    ql_schedule = ql.Schedule(
+        ql.Date(15, 1, 2024),
+        ql.Date(15, 1, 2031),
+        ql.Period(ql.Semiannual),
+        ql.NullCalendar(),
+        ql.Unadjusted,
+        ql.Unadjusted,
+        ql.DateGeneration.Backward,
+        False,
+    )
+    ql_bond = ql.FixedRateBond(0, 100.0, ql_schedule, [0.075], ql_dc)
+    ql_clean = ql_bond.cleanPrice(ytm, ql_dc, ql.Compounded, ql.Semiannual)
+    ql_accrued = ql_bond.accruedAmount()
+    ql_mod_dur = ql.BondFunctions.duration(
+        ql_bond, ytm, ql_dc, ql.Compounded, ql.Semiannual, ql.Duration.Modified
+    )
+    ql_conv = ql.BondFunctions.convexity(ql_bond, ytm, ql_dc, ql.Compounded, ql.Semiannual)
+
+    our_res = engine.price_bond(bond, CURVE, market_clean_price=ql_clean)
+    assert math.isclose(our_res.accrued_interest, ql_accrued, abs_tol=1e-12)
+    assert math.isclose(our_res.ytm, ytm, abs_tol=1e-12)
+    assert math.isclose(our_res.modified_duration, ql_mod_dur, abs_tol=1e-11)
+    assert math.isclose(our_res.convexity, ql_conv, abs_tol=1e-10)
+
+
+def test_par_yield_curve_bootstrapping_reprices_par_bonds() -> None:
+    from src.curve import bootstrap_spot_curve_from_par_yields
+
+    settle = date(2025, 1, 15)
+    maturities = (
+        date(2025, 7, 15),
+        date(2026, 1, 15),
+        date(2027, 1, 15),
+        date(2030, 1, 15),
+        date(2035, 1, 15),
+    )
+    tenors = (0.5, 1.0, 2.0, 5.0, 10.0)
+    par_rates = (0.0620, 0.0640, 0.0675, 0.0710, 0.0740)
+    boot_curve = bootstrap_spot_curve_from_par_yields(
+        tenors, par_rates, frequency=2, settlement_date=settle, maturity_dates=maturities
+    )
+
+    engine = BondPricingEngine()
+    bond_5y = BondTermSheet(
+        bond_id="PAR-BOOT-5Y",
+        face_value=100.0,
+        coupon_rate=0.0710,
+        issue_date=settle,
+        maturity_date=date(2030, 1, 15),
+        settlement_date=settle,
+        frequency=2,
+        day_count=DayCountConvention.THIRTY_360_US,
+        bdc=BusinessDayConvention.UNADJUSTED,
+    )
+    res = engine.price_bond(bond_5y, boot_curve)
+    assert math.isclose(res.clean_price, 100.0, abs_tol=1e-12)
+    assert math.isclose(res.ytm, 0.0710, abs_tol=1e-12)
