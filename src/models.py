@@ -152,3 +152,20 @@ class PricingResult:
     yield_elasticity_of_price: float
     demand_quantity: float
     yield_to_worst: float = 0.0
+    g_spread: float = 0.0
+
+
+@dataclass(frozen=True)
+class CarryRollDownReport:
+    """Horizon carry (coupon + pull-to-par) and curve roll-down attribution."""
+    bond_id: str
+    horizon_days: int
+    initial_dirty_price: float
+    horizon_dirty_price_unchanged_yield: float
+    horizon_dirty_price_rolled_curve: float
+    coupon_income: float
+    pull_to_par_carry: float
+    total_carry: float
+    roll_down_pnl: float
+    total_expected_pnl: float
+    annualized_carry_and_roll_bps: float

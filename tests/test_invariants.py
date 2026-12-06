@@ -625,3 +625,35 @@ def test_public_api_signed_zero_sanitization_and_cross_os_lf_csv(tmp_path) -> No
     assert boot_resp.status_code == 200
     batch_resp = client.post("/api/v1/batch/price", json={"bonds": [{"coupon_rate": 0.075}, {"coupon_rate": 0.08}]})
     assert batch_resp.status_code == 200 and batch_resp.json()["count"] == 2
+
+
+def test_carry_rolldown_g_spread_and_workstation_endpoints() -> None:
+    from src.cli import main as cli_main
+
+    engine = BondPricingEngine()
+    bond = BondTermSheet(
+        bond_id="CARRY-TEST-01",
+        face_value=100.0,
+        coupon_rate=0.0785,
+        issue_date=date(2024, 1, 15),
+        maturity_date=date(2031, 1, 15),
+        settlement_date=date(2026, 12, 7),
+        frequency=2,
+        day_count=DayCountConvention.ACT_ACT_SEBI,
+    )
+    res = engine.price_bond(bond, CURVE)
+    assert res.g_spread > 0.0
+
+    carry = engine.compute_carry_and_rolldown(bond, CURVE, horizon_days=90)
+    assert math.isclose(carry.total_carry, carry.coupon_income + carry.pull_to_par_carry, abs_tol=1e-12)
+    assert math.isclose(carry.total_expected_pnl, carry.total_carry + carry.roll_down_pnl, abs_tol=1e-12)
+
+    assert cli_main(["carry", "--coupon", "0.0785", "--horizon-days", "90"]) == 0
+    assert cli_main(["bootstrap"]) == 0
+
+    client = TestClient(app)
+    assert client.get("/api/v1/curve/default").status_code == 200
+    assert client.post("/api/v1/risk/carry-rolldown", json={"coupon_rate": 0.0785, "horizon_days": 90}).status_code == 200
+    csv_payload = "bond_id,rating,coupon_rate,issue_date,maturity_date,settlement_date,frequency,day_count,market_clean_price\nB1,AAA,0.075,2024-01-15,2031-01-15,2026-12-07,2,30/360,101.0\nB2,AAA,0.078,2024-01-15,2031-01-15,2026-12-07,2,30/360,\n"
+    ing = client.post("/api/v1/portfolio/ingest-csv", json={"csv_text": csv_payload})
+    assert ing.status_code == 200 and ing.json()["priced_count"] == 2

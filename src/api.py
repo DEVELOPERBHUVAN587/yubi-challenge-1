@@ -54,6 +54,7 @@ class BondRequest(BaseModel):
     market_clean_price: float | None = None
     demand_elasticity_param: float = 1.85
     ex_interest_days: int = 0
+    call_schedule: list[tuple[date, float]] = Field(default_factory=list)
     curve: CurvePayload | None = None
 
 
@@ -87,6 +88,7 @@ def _build_bond_and_curve(req: BondRequest) -> tuple[BondTermSheet, YieldCurve]:
         credit_spread=req.credit_spread,
         demand_elasticity_param=req.demand_elasticity_param,
         ex_interest_days=req.ex_interest_days,
+        call_schedule=tuple(req.call_schedule),
     )
     return bond, curve
 
@@ -113,6 +115,7 @@ def price_bond_endpoint(req: BondRequest) -> dict[str, object]:
             "dirty_price": res.dirty_price,
             "ytm": res.ytm,
             "yield_to_worst": res.yield_to_worst,
+            "g_spread": res.g_spread,
             "z_spread": res.z_spread,
             "macaulay_duration": res.macaulay_duration,
             "modified_duration": res.modified_duration,
@@ -260,6 +263,89 @@ def batch_price_endpoint(req: BatchPriceRequest) -> dict[str, object]:
                     "dv01": float(mat[i, 10]),
                 }
                 for i, b in enumerate(items)
+            ],
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class CarryRequest(BondRequest):
+    horizon_days: int = 90
+
+
+class CsvIngestRequest(BaseModel):
+    csv_text: str
+
+
+@app.get("/api/v1/curve/default")
+def default_curve_endpoint() -> dict[str, object]:
+    from src.curve import discount_factor
+
+    tenors = list(DEFAULT_CURVE.tenors)
+    spots = list(DEFAULT_CURVE.spot_rates)
+    dfs = [discount_factor(DEFAULT_CURVE, t, 0.0) for t in tenors]
+    fwds: list[float] = []
+    for i, t in enumerate(tenors):
+        if i == 0:
+            fwds.append(spots[0])
+        else:
+            dt = tenors[i] - tenors[i - 1]
+            fwds.append((spots[i] * tenors[i] - spots[i - 1] * tenors[i - 1]) / dt)
+    return {"tenors": tenors, "spot_rates": spots, "forward_rates": fwds, "discount_factors": dfs}
+
+
+@app.post("/api/v1/risk/carry-rolldown")
+def carry_rolldown_endpoint(req: CarryRequest) -> dict[str, object]:
+    try:
+        bond, curve = _build_bond_and_curve(req)
+        rep = ENGINE.compute_carry_and_rolldown(
+            bond, curve, horizon_days=req.horizon_days, market_clean_price=req.market_clean_price
+        )
+        return {
+            "bond_id": rep.bond_id,
+            "horizon_days": rep.horizon_days,
+            "initial_dirty_price": rep.initial_dirty_price,
+            "coupon_income": rep.coupon_income,
+            "pull_to_par_carry": rep.pull_to_par_carry,
+            "total_carry": rep.total_carry,
+            "roll_down_pnl": rep.roll_down_pnl,
+            "total_expected_pnl": rep.total_expected_pnl,
+            "annualized_carry_and_roll_bps": rep.annualized_carry_and_roll_bps,
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/portfolio/ingest-csv")
+def portfolio_ingest_csv_endpoint(req: CsvIngestRequest) -> dict[str, object]:
+    import csv
+    import io
+    from scripts.import_real_dataset import normalize_external_row
+    from src.ingest import price_records_two_pass
+
+    try:
+        reader = csv.DictReader(io.StringIO(req.csv_text))
+        rows = [normalize_external_row(r) for r in reader]
+        results, rejected, digest = price_records_two_pass(rows, DEFAULT_CURVE, ENGINE)
+        quoted_ids = {r["bond_id"] for r in rows if str(r.get("market_clean_price", "")).strip() != ""}
+        return {
+            "priced_count": len(results),
+            "rejected_count": len(rejected),
+            "sha256_digest": digest,
+            "rejected": rejected,
+            "results": [
+                {
+                    "bond_id": r.bond_id,
+                    "pricing_mode": "MARKET_QUOTE" if r.bond_id in quoted_ids else "PEER_IMPUTED_Z",
+                    "clean_price": r.clean_price,
+                    "accrued_interest": r.accrued_interest,
+                    "dirty_price": r.dirty_price,
+                    "ytm": r.ytm,
+                    "z_spread": r.z_spread,
+                    "modified_duration": r.modified_duration,
+                    "dv01": r.dv01,
+                }
+                for r in results
             ],
         }
     except ValueError as exc:

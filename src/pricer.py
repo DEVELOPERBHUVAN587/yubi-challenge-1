@@ -1,6 +1,7 @@
 ﻿from __future__ import annotations
 
-from datetime import date
+from dataclasses import replace
+from datetime import date, timedelta
 import math
 import numpy as np
 
@@ -18,6 +19,7 @@ from src.kernels import (
 )
 from src.models import (
     AuctionClearingReport,
+    CarryRollDownReport,
     BondTermSheet,
     DayCountConvention,
     DemandBid,
@@ -181,6 +183,7 @@ class BondPricingEngine:
             yield_elasticity_of_price=yield_elasticity_of_price,
             demand_quantity=float(demand_qty),
             yield_to_worst=_clean_zero(ytw),
+            g_spread=_clean_zero(ytm - (-math.log(max(float(rf_dfs[-1]), 1e-12)) / max(float(t_years[-1]), 1e-4))),
         )
 
     def compute_key_rate_durations(
@@ -381,5 +384,63 @@ class BondPricingEngine:
         kernel = price_batch_csr_parallel_jit if parallel else price_batch_csr_serial_jit
         return kernel(
             offsets, cfs_flat, taus_flat, ts_flat, rf_dfs_flat, spreads, freqs, accrued, q0, p0, eta
+        )
+
+
+
+    def compute_carry_and_rolldown(
+        self,
+        bond: BondTermSheet,
+        curve: YieldCurve,
+        horizon_days: int = 90,
+        market_clean_price: float | None = None,
+    ) -> CarryRollDownReport:
+        """Decompose horizon P&L into coupon income, pull-to-par carry, and curve roll-down."""
+        if horizon_days <= 0:
+            raise ValueError("horizon_days must be positive.")
+
+        base_res = self.price_bond(bond, curve, market_clean_price=market_clean_price)
+        max_days = (bond.maturity_date - bond.settlement_date).days - 1
+        if max_days < 1:
+            raise ValueError("Bond matures too soon for horizon carry analysis.")
+        eff_days = min(horizon_days, max_days)
+        horizon_dt = bond.settlement_date + timedelta(days=eff_days)
+
+        all_flows, _, _ = generate_cash_flow_schedule(bond, self.holidays, use_decimal=True)
+        coupon_income = sum(
+            cf.coupon_amount for cf in all_flows
+            if bond.settlement_date < cf.payment_date <= horizon_dt
+        )
+
+        horizon_bond = replace(
+            bond,
+            settlement_date=horizon_dt,
+            credit_spread=base_res.z_spread,
+        )
+        cfs_h, taus_h, _, _, _ = self._prepare_bond_arrays(horizon_bond, curve, use_decimal=True)
+        p_unchanged_yield = float(
+            price_from_yield_jit(cfs_h, taus_h, horizon_bond.frequency, base_res.ytm)
+        )
+        rolled_res = self.price_bond(horizon_bond, curve)
+        p_rolled_curve = rolled_res.dirty_price
+
+        total_carry = (p_unchanged_yield + coupon_income) - base_res.dirty_price
+        pull_to_par = total_carry - coupon_income
+        roll_down = p_rolled_curve - p_unchanged_yield
+        total_pnl = total_carry + roll_down
+        ann_bps = (total_pnl / base_res.dirty_price) * (365.0 / float(eff_days)) * 10000.0
+
+        return CarryRollDownReport(
+            bond_id=bond.bond_id,
+            horizon_days=eff_days,
+            initial_dirty_price=base_res.dirty_price,
+            horizon_dirty_price_unchanged_yield=p_unchanged_yield,
+            horizon_dirty_price_rolled_curve=p_rolled_curve,
+            coupon_income=_clean_zero(coupon_income),
+            pull_to_par_carry=_clean_zero(pull_to_par),
+            total_carry=_clean_zero(total_carry),
+            roll_down_pnl=_clean_zero(roll_down),
+            total_expected_pnl=_clean_zero(total_pnl),
+            annualized_carry_and_roll_bps=_clean_zero(ann_bps),
         )
 
