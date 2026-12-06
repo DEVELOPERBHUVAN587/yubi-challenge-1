@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+﻿FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -12,10 +12,11 @@ RUN pip install --no-cache-dir --upgrade pip && \
 
 COPY src/ ./src/
 COPY tests/ ./tests/
+COPY data/ ./data/
 COPY README.md SUBMISSION.md ./
 
-# Run automated invariant verification during container build
+# Run automated invariant, CLI, and API verification during container build
 RUN pytest
 
-# One-command end-to-end execution
-CMD ["python", "-m", "src.benchmark", "--bonds", "100000"]
+# One-command end-to-end execution (< 30s container run; supports --bonds 100000)
+CMD ["python", "-m", "src.benchmark", "--bonds", "20000"]

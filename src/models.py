@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
@@ -11,6 +11,7 @@ class DayCountConvention(str, Enum):
     ACT_360 = "ACT/360"
     ACT_365F = "ACT/365F"
     ACT_ACT_ICMA = "ACT/ACT"
+    ACT_ACT_SEBI = "ACT/ACT-SEBI"
 
 
 class BusinessDayConvention(str, Enum):
@@ -62,6 +63,10 @@ class BondTermSheet:
     base_demand_units: float = 1_000_000.0
     reference_price: float = 100.0
     demand_elasticity_param: float = 1.85
+    maturity_bdc: BusinessDayConvention | None = None
+    ex_interest_days: int = 0
+    rating: str = "UNRATED"
+    call_schedule: tuple[tuple[date, float], ...] = ()
 
     def __post_init__(self) -> None:
         if self.face_value <= 0.0:
@@ -74,6 +79,8 @@ class BondTermSheet:
             raise ValueError("frequency must be one of {0, 1, 2, 4, 12}.")
         if self.demand_elasticity_param < 0.0:
             raise ValueError("demand_elasticity_param must be non-negative.")
+        if self.ex_interest_days < 0:
+            raise ValueError("ex_interest_days must be non-negative.")
 
 
 @dataclass(frozen=True)
@@ -90,18 +97,58 @@ class CashFlow:
 
 
 @dataclass(frozen=True)
+class DemandBid:
+    """Institutional order-book bid observation (price, quantity)."""
+    price: float
+    quantity: float
+
+    def __post_init__(self) -> None:
+        if self.price <= 0.0 or self.quantity <= 0.0:
+            raise ValueError("DemandBid price and quantity must be strictly positive.")
+
+
+@dataclass(frozen=True)
+class DemandElasticityReport:
+    """Empirical log-log demand curve fit and issue clearing price."""
+    intercept_a: float
+    elasticity_b: float
+    r_squared: float
+    issue_size: float
+    clearing_price: float
+    predicted_demand_at_par: float
+    std_error: float = 0.0
+    ci_95_low: float = 0.0
+    ci_95_high: float = 0.0
+
+
+@dataclass(frozen=True)
+class AuctionClearingReport:
+    """Discrete primary-issuance / EBP Dutch auction clearing result."""
+    clearing_price: float
+    total_demand: float
+    issue_size: float
+    bid_to_cover: float
+    marginal_allocation_ratio: float
+    local_arc_elasticity: float
+
+
+@dataclass(frozen=True)
 class PricingResult:
-    """Complete deterministic valuation, risk, and demand-elasticity output."""
+    """Complete deterministic valuation, curve risk, and demand-elasticity output."""
     bond_id: str
     clean_price: float
     accrued_interest: float
     dirty_price: float
     ytm: float
+    z_spread: float
     macaulay_duration: float
     modified_duration: float
+    effective_duration: float
     convexity: float
+    effective_convexity: float
     dv01: float
     price_elasticity_of_demand: float
     arc_price_elasticity_of_demand: float
     yield_elasticity_of_price: float
     demand_quantity: float
+    yield_to_worst: float = 0.0

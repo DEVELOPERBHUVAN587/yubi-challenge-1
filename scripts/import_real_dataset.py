@@ -195,7 +195,7 @@ def run_adapter_rows(rows: list[dict[str, Any]], output_csv: Path) -> dict[str, 
 
     output_csv.parent.mkdir(parents=True, exist_ok=True)
     with output_csv.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f)
+        writer = csv.writer(f, lineterminator="\n")
         writer.writerow([
             "bond_id", "clean_price", "accrued_interest", "dirty_price",
             "ytm", "z_spread", "modified_duration", "convexity", "dv01",
@@ -231,7 +231,7 @@ def main() -> int:
         sample_rows = build_kaggle_offline_sample()
         args.input.parent.mkdir(parents=True, exist_ok=True)
         with args.input.open("w", encoding="utf-8", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=list(sample_rows[0].keys()))
+            writer = csv.DictWriter(f, fieldnames=list(sample_rows[0].keys()), lineterminator="\n")
             writer.writeheader()
             writer.writerows(sample_rows)
 
@@ -240,7 +240,7 @@ def main() -> int:
         raw_out = ROOT_DIR / "data" / "kaggle_downloaded_normalized.csv"
         raw_out.parent.mkdir(parents=True, exist_ok=True)
         with raw_out.open("w", encoding="utf-8", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+            writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()), lineterminator="\n")
             writer.writeheader()
             writer.writerows(rows)
         summary = run_adapter_rows(rows, args.output)
@@ -258,3 +258,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

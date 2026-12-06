@@ -1,18 +1,49 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from datetime import date
+import math
 import numpy as np
 
 from src.curve import discount_factor
 from src.daycount import year_fraction
 from src.kernels import (
     analytics_from_yield_jit,
-    price_batch_jit,
+    effective_duration_convexity_jit,
+    price_batch_csr_parallel_jit,
+    price_batch_csr_serial_jit,
     price_from_yield_jit,
+    price_from_z_spread_jit,
     solve_ytm_jit,
+    solve_z_spread_jit,
 )
-from src.models import BondTermSheet, DayCountConvention, PricingResult, YieldCurve
+from src.models import (
+    AuctionClearingReport,
+    BondTermSheet,
+    DayCountConvention,
+    DemandBid,
+    DemandElasticityReport,
+    PricingResult,
+    YieldCurve,
+)
 from src.schedule import generate_cash_flow_schedule
+
+_T_CRIT_95: tuple[float, ...] = (
+    12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228,
+    2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086,
+    2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042,
+)
+
+
+def _clean_zero(val: float, tol: float = 1e-14) -> float:
+    return 0.0 if abs(val) < tol else float(val) + 0.0
+
+
+def _student_t_95(dof: int) -> float:
+    if dof <= 0:
+        return 1.96
+    if dof <= len(_T_CRIT_95):
+        return _T_CRIT_95[dof - 1]
+    return 1.96
 
 
 class BondPricingEngine:
@@ -25,23 +56,72 @@ class BondPricingEngine:
         self,
         bond: BondTermSheet,
         curve: YieldCurve,
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
-        future_flows, accrued, first_w = generate_cash_flow_schedule(bond, self.holidays)
+        use_decimal: bool = True,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, float]:
+        future_flows, accrued, first_w = generate_cash_flow_schedule(
+            bond, self.holidays, use_decimal=use_decimal
+        )
         m = len(future_flows)
         cfs = np.empty(m, dtype=np.float64)
         taus = np.empty(m, dtype=np.float64)
-        dfs = np.empty(m, dtype=np.float64)
+        t_years = np.empty(m, dtype=np.float64)
+        rf_dfs = np.empty(m, dtype=np.float64)
 
         for i, cf in enumerate(future_flows):
             cfs[i] = cf.total_cash_flow
             t_act = year_fraction(bond.settlement_date, cf.payment_date, DayCountConvention.ACT_365F)
-            dfs[i] = discount_factor(curve, t_act, bond.credit_spread)
+            t_years[i] = t_act
+            rf_dfs[i] = discount_factor(curve, t_act, 0.0)
             if bond.frequency == 0:
                 taus[i] = year_fraction(bond.settlement_date, cf.payment_date, bond.day_count)
             else:
                 taus[i] = first_w + float(i)
 
-        return cfs, taus, dfs, accrued
+        return cfs, taus, t_years, rf_dfs, accrued
+
+    def _compute_yield_to_worst(
+        self,
+        bond: BondTermSheet,
+        dirty_price: float,
+        ytm: float,
+    ) -> float:
+        if not bond.call_schedule:
+            return ytm
+
+        worst = ytm
+        for call_dt, call_px in bond.call_schedule:
+            if call_dt <= bond.settlement_date or call_dt >= bond.maturity_date:
+                continue
+            call_bond = BondTermSheet(
+                bond_id=bond.bond_id,
+                face_value=call_px,
+                coupon_rate=bond.coupon_rate,
+                issue_date=bond.issue_date,
+                maturity_date=call_dt,
+                settlement_date=bond.settlement_date,
+                frequency=bond.frequency,
+                day_count=bond.day_count,
+                bdc=bond.bdc,
+                stub_type=bond.stub_type,
+                step_up_schedule=bond.step_up_schedule,
+                ex_interest_days=bond.ex_interest_days,
+            )
+            flows, _, first_w = generate_cash_flow_schedule(call_bond, self.holidays, use_decimal=False)
+            if not flows:
+                continue
+            m = len(flows)
+            cfs = np.array([cf.total_cash_flow for cf in flows], dtype=np.float64)
+            if bond.frequency == 0:
+                taus = np.array(
+                    [year_fraction(bond.settlement_date, cf.payment_date, bond.day_count) for cf in flows],
+                    dtype=np.float64,
+                )
+            else:
+                taus = np.array([first_w + float(i) for i in range(m)], dtype=np.float64)
+            ytc = float(solve_ytm_jit(dirty_price, cfs, taus, bond.frequency, ytm))
+            if ytc < worst:
+                worst = ytc
+        return worst
 
     def price_bond(
         self,
@@ -50,19 +130,23 @@ class BondPricingEngine:
         market_clean_price: float | None = None,
     ) -> PricingResult:
         """Price a single bond from either a benchmark yield curve or an observed clean price."""
-        cfs, taus, dfs, accrued = self._prepare_bond_arrays(bond, curve)
+        cfs, taus, t_years, rf_dfs, accrued = self._prepare_bond_arrays(bond, curve, use_decimal=True)
 
         if market_clean_price is not None:
             clean_price = float(market_clean_price)
             dirty_price = clean_price + accrued
+            z_spread = float(solve_z_spread_jit(dirty_price, cfs, t_years, rf_dfs, bond.credit_spread))
         else:
-            dirty_price = float(np.dot(cfs, dfs))
+            dirty_price = float(price_from_z_spread_jit(cfs, t_years, rf_dfs, bond.credit_spread))
             clean_price = dirty_price - accrued
+            z_spread = float(bond.credit_spread)
 
         ytm = float(solve_ytm_jit(dirty_price, cfs, taus, bond.frequency, 0.06))
+        ytw = self._compute_yield_to_worst(bond, dirty_price, ytm)
         _, mac_dur, mod_dur, convexity, dv01 = analytics_from_yield_jit(
             cfs, taus, bond.frequency, ytm
         )
+        eff_dur, eff_conv = effective_duration_convexity_jit(cfs, t_years, rf_dfs, z_spread, 1.0)
 
         eta = bond.demand_elasticity_param
         point_elasticity = -eta
@@ -82,51 +166,220 @@ class BondPricingEngine:
         return PricingResult(
             bond_id=bond.bond_id,
             clean_price=clean_price,
-            accrued_interest=accrued,
+            accrued_interest=_clean_zero(accrued),
             dirty_price=dirty_price,
-            ytm=ytm,
+            ytm=_clean_zero(ytm),
+            z_spread=_clean_zero(z_spread),
             macaulay_duration=float(mac_dur),
             modified_duration=float(mod_dur),
+            effective_duration=float(eff_dur),
             convexity=float(convexity),
+            effective_convexity=float(eff_conv),
             dv01=float(dv01),
             price_elasticity_of_demand=point_elasticity,
             arc_price_elasticity_of_demand=float(arc_elasticity),
             yield_elasticity_of_price=yield_elasticity_of_price,
             demand_quantity=float(demand_qty),
+            yield_to_worst=_clean_zero(ytw),
+        )
+
+    def compute_key_rate_durations(
+        self,
+        bond: BondTermSheet,
+        curve: YieldCurve,
+        bump_bp: float = 1.0,
+    ) -> dict[str, float]:
+        """Compute partial effective durations at each benchmark spot-curve tenor node."""
+        cfs, _, t_years, rf_dfs, _ = self._prepare_bond_arrays(bond, curve, use_decimal=True)
+        p0 = float(price_from_z_spread_jit(cfs, t_years, rf_dfs, bond.credit_spread))
+        if p0 <= 1e-15:
+            return {f"{t:g}Y": 0.0 for t in curve.tenors}
+
+        dr = bump_bp * 1e-4
+        krds: dict[str, float] = {}
+        base_rates = list(curve.spot_rates)
+
+        for idx, tenor in enumerate(curve.tenors):
+            up_rates = list(base_rates)
+            dn_rates = list(base_rates)
+            up_rates[idx] += dr
+            dn_rates[idx] -= dr
+            up_curve = YieldCurve(curve.tenors, tuple(up_rates))
+            dn_curve = YieldCurve(curve.tenors, tuple(dn_rates))
+
+            up_dfs = np.array([discount_factor(up_curve, float(t), 0.0) for t in t_years], dtype=np.float64)
+            dn_dfs = np.array([discount_factor(dn_curve, float(t), 0.0) for t in t_years], dtype=np.float64)
+
+            p_up = float(price_from_z_spread_jit(cfs, t_years, up_dfs, bond.credit_spread))
+            p_dn = float(price_from_z_spread_jit(cfs, t_years, dn_dfs, bond.credit_spread))
+            krds[f"{tenor:g}Y"] = (p_dn - p_up) / (2.0 * p0 * dr)
+
+        return krds
+
+    def calibrate_demand_curve(
+        self,
+        bids: list[DemandBid],
+        issue_size: float,
+    ) -> DemandElasticityReport:
+        """
+        Calibrate isoelastic log-log demand curve ln(Q) = a + b * ln(P) via OLS,
+        compute 95% Student-t confidence interval for b, and solve for issue clearing price.
+        """
+        if issue_size <= 0.0:
+            raise ValueError("issue_size must be strictly positive.")
+        if len(bids) < 2:
+            raise ValueError("At least 2 DemandBid observations are required.")
+
+        prices = np.array([b.price for b in bids], dtype=np.float64)
+        quantities = np.array([b.quantity for b in bids], dtype=np.float64)
+        ln_p = np.log(prices)
+        ln_q = np.log(quantities)
+
+        mean_p = float(np.mean(ln_p))
+        mean_q = float(np.mean(ln_q))
+        dp = ln_p - mean_p
+        dq = ln_q - mean_q
+        sxx = float(np.dot(dp, dp))
+        if sxx <= 1e-18:
+            raise ValueError("DemandBid prices must have non-zero variance.")
+
+        b_hat = float(np.dot(dp, dq) / sxx)
+        if abs(b_hat) <= 1e-12:
+            raise ValueError("Estimated demand elasticity is zero; clearing price is undefined.")
+
+        a_hat = mean_q - b_hat * mean_p
+        residuals = ln_q - (a_hat + b_hat * ln_p)
+        sse = float(np.dot(residuals, residuals))
+        sst = float(np.dot(dq, dq))
+        r_squared = 1.0 - (sse / sst) if sst > 1e-18 else 1.0
+
+        dof = max(len(bids) - 2, 1)
+        std_err = math.sqrt((sse / dof) / sxx) if len(bids) > 2 else 0.0
+        t_crit = _student_t_95(dof)
+        ci_low = b_hat - t_crit * std_err
+        ci_high = b_hat + t_crit * std_err
+
+        clearing_price = math.exp((math.log(issue_size) - a_hat) / b_hat)
+        predicted_at_par = math.exp(a_hat + b_hat * math.log(100.0))
+
+        return DemandElasticityReport(
+            intercept_a=a_hat,
+            elasticity_b=b_hat,
+            r_squared=r_squared,
+            issue_size=float(issue_size),
+            clearing_price=clearing_price,
+            predicted_demand_at_par=predicted_at_par,
+            std_error=std_err,
+            ci_95_low=ci_low,
+            ci_95_high=ci_high,
+        )
+
+    def clear_order_book(
+        self,
+        bids: list[DemandBid],
+        issue_size: float,
+    ) -> AuctionClearingReport:
+        """
+        Clear a discrete primary-issuance / EBP Dutch auction order book descending by price,
+        computing pro-rata marginal fill ratio, bid-to-cover, and local arc elasticity.
+        """
+        if issue_size <= 0.0:
+            raise ValueError("issue_size must be strictly positive.")
+        if not bids:
+            raise ValueError("Order book must contain at least one DemandBid.")
+
+        sorted_bids = sorted(bids, key=lambda b: b.price, reverse=True)
+        total_demand = sum(b.quantity for b in sorted_bids)
+        bid_to_cover = total_demand / issue_size
+
+        levels: list[tuple[float, float]] = []
+        for b in sorted_bids:
+            if levels and math.isclose(levels[-1][0], b.price, rel_tol=0.0, abs_tol=1e-12):
+                levels[-1] = (levels[-1][0], levels[-1][1] + b.quantity)
+            else:
+                levels.append((b.price, b.quantity))
+
+        cum_qty = 0.0
+        clearing_price = levels[-1][0]
+        marginal_ratio = 1.0
+        clearing_idx = len(levels) - 1
+
+        for idx, (px, qty) in enumerate(levels):
+            if cum_qty + qty >= issue_size:
+                clearing_price = px
+                clearing_idx = idx
+                remaining = issue_size - cum_qty
+                marginal_ratio = remaining / qty
+                break
+            cum_qty += qty
+
+        if len(levels) >= 2:
+            i0 = max(0, clearing_idx - 1)
+            i1 = min(len(levels) - 1, i0 + 1)
+            p_hi = levels[i0][0]
+            p_lo = levels[i1][0]
+            q_at_hi = sum(q for p, q in levels if p >= p_hi)
+            q_at_lo = sum(q for p, q in levels if p >= p_lo)
+            dp_pct = (p_hi - p_lo) / (0.5 * (p_hi + p_lo))
+            dq_pct = (q_at_hi - q_at_lo) / (0.5 * (q_at_hi + q_at_lo))
+            arc_elast = dq_pct / dp_pct if abs(dp_pct) > 1e-15 else 0.0
+        else:
+            arc_elast = 0.0
+
+        return AuctionClearingReport(
+            clearing_price=clearing_price,
+            total_demand=total_demand,
+            issue_size=float(issue_size),
+            bid_to_cover=bid_to_cover,
+            marginal_allocation_ratio=marginal_ratio,
+            local_arc_elasticity=arc_elast,
         )
 
     def price_portfolio_batch(
         self,
         bonds: list[BondTermSheet],
         curve: YieldCurve,
+        parallel: bool = False,
     ) -> np.ndarray:
-        """Vectorized batch pricing returning an (N, 9) float64 analytics matrix."""
+        """Zero-padding CSR batch pricing returning an (N, 12) float64 analytics matrix."""
         n = len(bonds)
-        prepared = [self._prepare_bond_arrays(b, curve) for b in bonds]
-        max_cf = max(item[0].shape[0] for item in prepared)
+        if n == 0:
+            return np.empty((0, 12), dtype=np.float64)
 
-        cf_matrix = np.zeros((n, max_cf), dtype=np.float64)
-        tau_matrix = np.zeros((n, max_cf), dtype=np.float64)
-        df_matrix = np.zeros((n, max_cf), dtype=np.float64)
-        counts = np.empty(n, dtype=np.int64)
+        prepared = [self._prepare_bond_arrays(b, curve, use_decimal=False) for b in bonds]
+        offsets = np.empty(n + 1, dtype=np.int64)
+        offsets[0] = 0
+        for idx, item in enumerate(prepared):
+            offsets[idx + 1] = offsets[idx] + item[0].shape[0]
+
+        total_flows = int(offsets[n])
+        cfs_flat = np.empty(total_flows, dtype=np.float64)
+        taus_flat = np.empty(total_flows, dtype=np.float64)
+        ts_flat = np.empty(total_flows, dtype=np.float64)
+        rf_dfs_flat = np.empty(total_flows, dtype=np.float64)
+
+        spreads = np.empty(n, dtype=np.float64)
         freqs = np.empty(n, dtype=np.int64)
         accrued = np.empty(n, dtype=np.float64)
         q0 = np.empty(n, dtype=np.float64)
         p0 = np.empty(n, dtype=np.float64)
         eta = np.empty(n, dtype=np.float64)
 
-        for idx, (bond, (cfs, taus, dfs, acc)) in enumerate(zip(bonds, prepared)):
-            m = cfs.shape[0]
-            cf_matrix[idx, :m] = cfs
-            tau_matrix[idx, :m] = taus
-            df_matrix[idx, :m] = dfs
-            counts[idx] = m
+        for idx, (bond, (cfs, taus, ts, rf_dfs, acc)) in enumerate(zip(bonds, prepared)):
+            s, e = int(offsets[idx]), int(offsets[idx + 1])
+            cfs_flat[s:e] = cfs
+            taus_flat[s:e] = taus
+            ts_flat[s:e] = ts
+            rf_dfs_flat[s:e] = rf_dfs
+            spreads[idx] = bond.credit_spread
             freqs[idx] = bond.frequency
             accrued[idx] = acc
             q0[idx] = bond.base_demand_units
             p0[idx] = bond.reference_price
             eta[idx] = bond.demand_elasticity_param
 
-        return price_batch_jit(
-            cf_matrix, tau_matrix, df_matrix, counts, freqs, accrued, q0, p0, eta
+        kernel = price_batch_csr_parallel_jit if parallel else price_batch_csr_serial_jit
+        return kernel(
+            offsets, cfs_flat, taus_flat, ts_flat, rf_dfs_flat, spreads, freqs, accrued, q0, p0, eta
         )
+

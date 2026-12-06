@@ -582,3 +582,46 @@ def test_par_yield_curve_bootstrapping_reprices_par_bonds() -> None:
     res = engine.price_bond(bond_5y, boot_curve)
     assert math.isclose(res.clean_price, 100.0, abs_tol=1e-12)
     assert math.isclose(res.ytm, 0.0710, abs_tol=1e-12)
+
+
+def test_public_api_signed_zero_sanitization_and_cross_os_lf_csv(tmp_path) -> None:
+    import hashlib
+    from pathlib import Path
+    import src
+    from scripts.import_real_dataset import build_kaggle_offline_sample, run_adapter_rows
+
+    assert hasattr(src, "BondPricingEngine")
+    assert issubclass(src.InvalidTermSheetError, ValueError)
+
+    holidays = src.load_holiday_calendar(
+        str(Path(__file__).resolve().parent.parent / "data" / "rbi_nse_holidays_2026_2027.csv")
+    )
+    assert date(2026, 1, 26) in holidays
+
+    engine = src.BondPricingEngine(holidays=holidays)
+    par_bond = src.BondTermSheet(
+        bond_id="NO-NEG-ZERO",
+        face_value=100.0,
+        coupon_rate=0.0652,
+        issue_date=date(2026, 1, 15),
+        maturity_date=date(2026, 7, 15),
+        settlement_date=date(2026, 1, 15),
+        frequency=2,
+        day_count=src.DayCountConvention.ACT_365F,
+        bdc=src.BusinessDayConvention.UNADJUSTED,
+    )
+    res = engine.price_bond(par_bond, CURVE, market_clean_price=100.0)
+    assert str(res.accrued_interest) != "-0.0"
+    assert str(res.z_spread) != "-0.0"
+
+    out_csv = tmp_path / "lf_check.csv"
+    run_adapter_rows(build_kaggle_offline_sample(), out_csv)
+    raw_bytes = out_csv.read_bytes()
+    assert b"\r\n" not in raw_bytes
+    assert len(hashlib.sha256(raw_bytes).hexdigest()) == 64
+
+    client = TestClient(app)
+    boot_resp = client.post("/api/v1/curve/bootstrap", json={"tenors": [0.5, 1.0], "par_yields": [0.062, 0.065]})
+    assert boot_resp.status_code == 200
+    batch_resp = client.post("/api/v1/batch/price", json={"bonds": [{"coupon_rate": 0.075}, {"coupon_rate": 0.08}]})
+    assert batch_resp.status_code == 200 and batch_resp.json()["count"] == 2

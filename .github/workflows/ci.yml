@@ -1,0 +1,27 @@
+﻿name: Yubi Bond Engine CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Generate sample data & run invariant test suite
+        run: |
+          python scripts/generate_sample_quotes.py
+          pytest -v
+      - name: Run CLI & batch deterministic verification
+        run: |
+          python -m src.cli price --coupon 0.075 --maturity 2031-01-15 --settlement 2026-12-07
+          python -m src.benchmark --bonds 5000
