@@ -1,4 +1,24 @@
-﻿let latestResult = null;
+
+async function runValidationTest() {
+  const badPayload = { ...buildPayload(), face_value: -100, coupon_rate: -0.05, frequency: 0 };
+  const resp = await fetch("/api/v1/price", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(badPayload)
+  });
+  const data = await resp.json();
+  const errBox = byId("errorBanner");
+  const errs = Array.isArray(data.errors) ? data.errors : [String(data.detail || "Validation error")];
+  errBox.innerHTML =
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+    '<strong>HTTP 422 Multi-Error Check (' + errs.length + ' issues caught):</strong>' +
+    '<button type="button" id="btnDismissErr" class="btn-outline" style="padding:2px 8px;font-size:11px;">Dismiss</button>' +
+    '</div><ul>' + errs.map((e) => "<li>" + e + "</li>").join("") + "</ul>";
+  errBox.style.display = "block";
+  byId("btnDismissErr").addEventListener("click", () => { errBox.style.display = "none"; });
+}
+
+let latestResult = null;
 let latestFlows = [];
 let latestCurvePts = [];
 let latestSpotCurve = null;
@@ -107,7 +127,8 @@ async function runValuation() {
     const errBox = byId("errorBanner");
     if (!priceResp.ok) {
       const errs = Array.isArray(data.errors) ? data.errors : [String(data.detail || "Validation error")];
-      errBox.innerHTML = "<strong>Validation failed (" + errs.length + " issue" + (errs.length > 1 ? "s" : "") + "):</strong><ul>" + errs.map((e) => "<li>" + e + "</li>").join("") + "</ul>";
+      errBox.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><strong>Validation failed (' + errs.length + ' issues):</strong><button type="button" id="btnResetValid" class="btn-outline" style="padding:2px 8px;font-size:11px;">Reset Defaults</button></div><ul>' + errs.map((e) => "<li>" + e + "</li>").join("") + "</ul>";
+      setTimeout(() => { const rb = byId("btnResetValid"); if (rb) rb.addEventListener("click", () => applyPreset("sebi")); }, 0);
       errBox.style.display = "block";
       return;
     }
@@ -418,12 +439,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     el.addEventListener("change", markStale);
   });
   byId("btnCalculate").addEventListener("click", runValuation);
-  byId("btnTestError").addEventListener("click", async () => {
-    byId("face_value").value = "-100";
-    byId("coupon_rate").value = "-0.05";
-    byId("frequency").value = "0";
-    await runValuation();
-  });
+  byId("btnTestError").addEventListener("click", runValidationTest);
   byId("btnCopyJson").addEventListener("click", async () => {
     await navigator.clipboard.writeText(JSON.stringify(buildPayload(), null, 2));
     byId("btnCopyJson").textContent = "Copied JSON!";
@@ -450,10 +466,5 @@ window.addEventListener("DOMContentLoaded", async () => {
   else if (view === "blotter") byId("blotterSection").scrollIntoView({ behavior: "instant" });
   else if (view === "callable") applyPreset("callable");
   else if (view === "gsec") applyPreset("gsec");
-  else if (view === "error") {
-    byId("face_value").value = "-100";
-    byId("coupon_rate").value = "-0.05";
-    byId("frequency").value = "0";
-    await runValuation();
-  }
+  else if (view === "error") await runValidationTest();
 });
