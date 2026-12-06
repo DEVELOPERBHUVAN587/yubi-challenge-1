@@ -11,7 +11,7 @@ async function runValidationTest() {
   const errs = Array.isArray(data.errors) ? data.errors : [String(data.detail || "Validation error")];
   errBox.innerHTML =
     '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
-    '<strong>HTTP 422 Multi-Error Check (' + errs.length + ' issues caught):</strong>' +
+    '<strong>HTTP 422 Probe (sample face_value=-100, coupon_rate=-0.05, frequency=0 &mdash; live form preserved):</strong>' +
     '<button type="button" id="btnDismissErr" class="btn-outline" style="padding:2px 8px;font-size:11px;">Dismiss</button>' +
     '</div><ul>' + errs.map((e) => "<li>" + e + "</li>").join("") + "</ul>";
   errBox.style.display = "block";
@@ -102,7 +102,8 @@ function updateDemandReadout() {
   const eta = parseFloat(byId("demand_elasticity_param").value || "1.067");
   const q0 = parseFloat(byId("issue_size").value || "5000");
   const px = latestResult.clean_price;
-  const qProj = q0 * Math.pow(px / 100.0, -eta);
+  const par = parseFloat(byId("face_value").value || "100") || 100.0;
+  const qProj = q0 * Math.pow(px / par, -eta);
   const pctPerBp = eta * latestResult.modified_duration * 0.01;
   byId("c_elas").textContent = (-eta).toFixed(3);
   byId("c_dem_q").textContent = qProj.toFixed(1) + " Cr";
@@ -439,7 +440,9 @@ window.addEventListener("DOMContentLoaded", async () => {
     el.addEventListener("change", markStale);
   });
   byId("btnCalculate").addEventListener("click", runValuation);
+  byId("btnResetForm").addEventListener("click", () => applyPreset("sebi"));
   byId("btnTestError").addEventListener("click", runValidationTest);
+  document.querySelectorAll('#bondForm input[type="number"]').forEach((el) => el.addEventListener("wheel", (e) => e.preventDefault(), { passive: false }));
   byId("btnCopyJson").addEventListener("click", async () => {
     await navigator.clipboard.writeText(JSON.stringify(buildPayload(), null, 2));
     byId("btnCopyJson").textContent = "Copied JSON!";
