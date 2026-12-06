@@ -13,6 +13,8 @@ RUN pip install --no-cache-dir --upgrade pip && \
 COPY src/ ./src/
 COPY tests/ ./tests/
 COPY data/ ./data/
+COPY scripts/ ./scripts/
+COPY docs/ ./docs/
 COPY README.md SUBMISSION.md ./
 
 # Run automated invariant, CLI, and API verification during container build
@@ -20,3 +22,4 @@ RUN pytest
 
 # One-command end-to-end execution (< 30s container run; supports --bonds 100000)
 CMD ["python", "-m", "src.benchmark", "--bonds", "20000"]
+
